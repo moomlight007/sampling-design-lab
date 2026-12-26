@@ -374,8 +374,8 @@ var RW = (function () {
       plan.bbar = N / plan.M;
       plan.nEff = Math.round(plan.m * plan.bbar);
     } else if (cfg.method === 'pps') {
-      /* 层内 PPS：总目标 n 个单元，每层抽 b 个/群 → 层内抽 m_h = round(nh/b) 次群。
-         m_h 保证 ≥2（方差估计至少需要 2 个独立抽次），且层容量要够 m_h 次抽取。 */
+      /* 层内 PPS：总目标 n 个单元，每层抽 b 个/群 → 层内抽 m_h 次群。
+         总抽次保底 6*H（保证层内抽次间方差可估），再按层人口比例分配，各层至少 minP 次。 */
       var W = [], capM = [];
       for (h = 0; h < H; h++) {
         W.push(spop.strata[h].count);
@@ -389,6 +389,7 @@ var RW = (function () {
       for (h = 0; h < H; h++) nDraw += mh[h] * plan.b;
       plan.nEff = nDraw;
       plan.m = 0; for (var hm = 0; hm < H; hm++) plan.m += mh[hm];
+      if (nDraw > n) plan.warn = '二阶段 PPS 为保证层内抽次方差可估设有抽次下限：目标样本量 ' + n + ' 低于下限，实际计划抽中约 ' + nDraw + ' 个单元';
     } else if (cfg.method === 'sys') {
       plan.step = N / n;
     }
@@ -727,7 +728,22 @@ var RW = (function () {
     var cfg = cfgIn && cfgIn._norm ? cfgIn : normCfg(cfgIn);
     if (isBaseMode(cfg)) {
       var pBase = SL.makePlan(spop, cfg.method, cfg.n, cfg.clusterSize, cfg.costRatio);
-      var oB = SL.oneTrial(spop, pBase, rng, buf, wantDetail);
+      /* SL.oneTrial 依赖 buf.perm / samp / layerPerm / clusterPerm（SL.makeBuf 未对外导出），
+         调用方若传入 RW.makeBuf 会报 undefined；基础委托不在模拟循环内，这里自备 SL 兼容缓冲区。 */
+      var N0 = spop.N, p0 = 0, slBuf = {
+        perm: new Int32Array(N0), samp: new Int32Array(Math.max(4, pBase.nEff || pBase.n || 4)),
+        clusterPerm: new Int32Array(spop.M || Math.ceil(N0 / Math.max(1, spop.clusterSize)))
+      };
+      for (p0 = 0; p0 < N0; p0++) slBuf.perm[p0] = p0;
+      for (p0 = 0; p0 < slBuf.clusterPerm.length; p0++) slBuf.clusterPerm[p0] = p0;
+      if (pBase.nh) {
+        slBuf.layerPerm = spop.strata.map(function (st) {
+          var a = new Int32Array(st.count);
+          for (var z9 = 0; z9 < st.count; z9++) a[z9] = z9;
+          return a;
+        });
+      }
+      var oB = SL.oneTrial(spop, pBase, rng, slBuf, wantDetail);
       var tB = SL.critValue(spop, pBase);
       if (oB.df) tB = { t: SL.tCrit975(oB.df), df: oB.df };
       var outB = { ybar: oB.ybar, v: oB.v, nEff: oB.nEff, nDrawn: oB.nEff, df: tB.df,
@@ -1060,15 +1076,18 @@ var RW = (function () {
     var useZ = cfg.target === 'prop';
     var vec = useZ ? spop.z : spop.y, scale = cfg.target === 'total' ? spop.N : 1;
     var H = spop.H, N = spop.N;
-    if (cfg.method === 'pps') {
-      var mTot = Math.max(6 * H, Math.round(pilotN / Math.max(2, cfg.clusterSize)));
-      var pCfg = {}; for (var k in cfg) pCfg[k] = cfg[k];
-      pCfg.n = mTot * cfg.clusterSize;
-      var pPlan = makePlan(spop, pCfg), b = makeBuf(spop);
-      var tr = oneTrial(spop, pPlan, pCfg, rng, b, true);
-      return { tr: tr, plan: pPlan };
+    if (cfg.method === 'cluster') {
+      /* 整群预调查的 pilotN 在界面上是「预调查群数」，必须乘以群大小折算成单元数再交给 makePlan；
+         此前直接当单元数传入，设 8 群会被 round(8/clusterSize) 压成 2 群。 */
+      var G = spop.M || Math.ceil(N / Math.max(1, cfg.clusterSize));
+      var mWant = Math.max(3, Math.min(Math.min(40, G), Math.round(pilotN)));
+      var pCfgC = {}; for (var kc in cfg) pCfgC[kc] = cfg[kc];
+      pCfgC.n = mWant * Math.max(2, cfg.clusterSize || spop.clusterSize);
+      var plC = makePlan(spop, pCfgC), bufC = makeBuf(spop);
+      var trC = oneTrial(spop, plC, pCfgC, rng, bufC, true);
+      return { tr: trC, plan: plC };
     }
-    /* 其他方法用原方案的样本量口径：构造 pilotN 规模的 plan */
+    /* PPS 与其他分层/简单方法：pilotN 是目标抽中单元数；PPS 的层抽次下限由 makePlan 统一处理并在 plan.warn 说明 */
     var pCfg2 = {}; for (var k2 in cfg) pCfg2[k2] = cfg[k2];
     pCfg2.n = Math.max(2 * H, Math.min(pilotN, Math.floor(N * 0.5)));
     var pl = makePlan(spop, pCfg2), buf2 = makeBuf(spop);
@@ -1144,3 +1163,4 @@ if (typeof module !== 'undefined') {
   if (typeof SL === 'undefined') { global.SL = require('./sampling-core.js'); }
   module.exports = RW;
 }
+
