@@ -151,21 +151,21 @@
 
   /* ---- 样本清单 / 方案 / 运行记录 ---- */
   $('btnSample').addEventListener('click', function () {
-    if (lastUnits && !!lastUnits.ext !== isExt()) lastUnits = null;
-    if (!lastUnits) {
-      /* 还没跑过预调查时，按当前参数即时抽一次再导出，省得先去切阶段 */
+    /* 未抽过、跨基础/扩展模式、总体已重建（改了 N/H/seed 等）、或设计参数已改时，
+       一律按当前参数即时抽一次再导出，杜绝拿旧位置索引到新总体取值导致观测值错位。 */
+    if (!lastUnits || lastUnits.popRef !== pop || lastUnits.ctx !== sampleCtxKey() || !!lastUnits.ext !== isExt()) {
       clampState(); ensurePop(); ensureSpop();
       state.runSeq += 1;
       var seedNow = (state.seed + 6067 + state.runSeq * 53) >>> 0;
       if (isExt()) {
         var pdN = RW.pilotDraw(spop, cfgRW(), state.n, seedNow);
-        lastUnits = { tr: pdN.tr, plan: pdN.plan, tag: 'now', ext: true };
+        lastUnits = { tr: pdN.tr, plan: pdN.plan, tag: 'now', ext: true, popRef: pop, ctx: sampleCtxKey() };
       } else {
         var plN = SL.makePlan(pop, state.method, state.n, state.clusterSize, state.costRatio);
-        lastUnits = { tr: SL.pilotDraw(pop, plN, seedNow), plan: plN, tag: 'now' };
+        lastUnits = { tr: SL.pilotDraw(pop, plN, seedNow), plan: plN, tag: 'now', popRef: pop, ctx: sampleCtxKey() };
       }
       ledgerPush({ stage: '即时抽样导出', method: state.method, n: lastUnits.plan.nEff, nIssue: '',
-        ybar: lastUnits.tr.ybar, se: Math.sqrt(lastUnits.tr.v || 0), deff: '', cov: '', note: '为导出清单即时抽样' });
+        ybar: lastUnits.tr.ybar, se: Math.sqrt(lastUnits.tr.v || 0), deff: '', cov: '', note: '参数变更后或首次导出，为导出清单即时抽样' });
     }
     var tr = lastUnits.tr, pl = lastUnits.plan;
     if (tr && tr.drawnPos) {
