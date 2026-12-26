@@ -5,12 +5,21 @@
   'use strict';
 
   var LAYER_COLORS = ['#1b3a5c', '#2a5b8c', '#3d7cb0', '#659cc8', '#93bcdd', '#c3dbee'];
+  /* 层数不设上限后，固定的 6 个色号不够用；按层序在明度上连续插值，
+     24 层也能分辨相邻两层。 */
+  function layerColor(h, H) {
+    if (H <= 1) return LAYER_COLORS[2];
+    var t = h / (H - 1);
+    var l = 0.24 + 0.56 * t;
+    var s = 0.44 - 0.10 * t;
+    return 'hsl(210, ' + Math.round(s * 100) + '%, ' + Math.round(l * 100) + '%)';
+  }
   var FONT = '10.5px system-ui, -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif';
   var INK3 = '#8b95a5';
   var ACCENT = '#d1653a';
 
   var state = {
-    N: 5000, H: 3, d: 3, sv: 0.5, order: 'random', seed: 2024,
+    N: 5000, H: 3, d: 3, sv: 0.5, skew: 0, order: 'random', seed: 2024,
     method: 'srs_wor', n: 120, clusterSize: 20, R: 2000, runSeq: 0, tol: 0.2, costRatio: 3
   };
 
@@ -94,7 +103,7 @@
         if (!ch) continue;
         var yTop = padT + ih - ((acc + ch) / maxC) * ih;
         var yBot = padT + ih - (acc / maxC) * ih;
-        ctx.fillStyle = LAYER_COLORS[(pop.H === 1 ? 2 : h) % 6];
+        ctx.fillStyle = layerColor(h, pop.H);
         ctx.fillRect(x0, yTop, Math.max(1, x1 - x0), yBot - yTop + 0.4);
         acc += ch;
       }
@@ -471,7 +480,7 @@
   function getSeCurve() {
     var nMax = Math.min(500, Math.floor(pop.N * 0.5));
     var nMin = 8;
-    var key = [pop.N, pop.H, pop.param.d, pop.param.sv, pop.order, pop.param.seed,
+    var key = [pop.N, pop.H, pop.param.d, pop.param.sv, pop.param.skew, pop.order, pop.param.seed,
       state.method, state.clusterSize, state.N, state.costRatio].join('|');
     if (seCache.key === key && seCache.data) return seCache.data;
 
@@ -576,8 +585,22 @@
     }
     if (isStrat && pop.H > 1) {
       var nh = Array.from(plan.nh);
-      if (Math.min.apply(null, nh) < 2) {
-        out.push('有层分到的样本不足 2 个，该层的层内方差无法估计，已按每层至少 2 个处理，实际样本量与设定值略有出入。');
+      var minNh = Math.min.apply(null, nh);
+      if (minNh === 0) {
+        out.push('样本量 ' + plan.nEff + ' 还不到层数 ' + pop.H + '，有的层抽不到样本，这些层的单元对估计没有贡献，估计会偏。把样本量提到层数以上再看。');
+      } else if (minNh === 1) {
+        out.push('有层只分到 1 个样本，层内方差估不出来，这些层的方差项改用该层总体方差，区间会偏保守。');
+      }
+      var cnts = pop.strata.map(function (s) { return s.count; });
+      if (state.skew > 0.2) {
+        out.push('层容量不等：首层 ' + Math.max.apply(null, cnts) + ' 个、末层 ' + Math.min.apply(null, cnts) +
+          ' 个。比例分配跟着容量走，内曼再叠上各层标准差的差异，两者差距会随容量偏斜拉大。');
+      }
+      if (pop.H >= 5) {
+        var nhArr = Array.from(plan.nh);
+        var mn2 = Math.min.apply(null, nhArr), mx2 = Math.max.apply(null, nhArr);
+        out.push('层数到 ' + pop.H + ' 时每层只剩 ' + (mn2 === mx2 ? mx2 : mn2 + '–' + mx2) +
+          ' 个样本，区间用 Satterthwaite 有效自由度逐次计算，比一律取 n−H 更贴近抽样分布，多层小样本的覆盖率因此不会系统性偏窄。');
       }
     }
     if (state.method === 'strat_cost') {
@@ -614,12 +637,17 @@
   /* ---------------- 状态约束与标签同步 ---------------- */
   function clampState() {
     state.N = Math.max(200, Math.min(20000, Math.round(state.N / 100) * 100));
+    /* 层数上限随 N 走：每层至少 40 个单元，最多 24 层 */
+    var hMax = SL.maxLayers(state.N);
+    if (state.H > hMax) state.H = hMax;
+    if (state.H < 1) state.H = 1;
     var nMax = Math.min(500, Math.floor(state.N * 0.5));
     /* 每层至少 2 个样本，否则层内方差无法估计；下限随层数抬高 */
     var nMin = Math.min(nMax, Math.max(8, 2 * state.H));
     if (state.n > nMax) state.n = nMax;
     if (state.n < nMin) state.n = nMin;
     if (!(state.tol >= 0.01)) state.tol = 0.2;
+    state.skew = Math.max(0, Math.min(1, Number(state.skew) || 0));
     state.costRatio = Math.max(1, Math.min(9, Number(state.costRatio) || 1));
     var bMax = Math.min(100, Math.floor(state.N / 8));
     if (state.clusterSize > bMax) state.clusterSize = Math.max(2, bMax);
@@ -627,9 +655,12 @@
   }
 
   function syncLabels() {
-    $('vH').textContent = String(state.H);
+    var hMax = SL.maxLayers(state.N);
+    $('fH').max = String(hMax);
+    $('vH').textContent = state.H + (hMax < 24 ? ' / ' + hMax : '');
     $('vD').textContent = state.d.toFixed(1) + ' σ';
     $('vS').textContent = state.sv.toFixed(2);
+    $('vSkew').textContent = state.skew === 0 ? '等容量' : state.skew.toFixed(2);
     $('vN').textContent = String(state.N);
     $('vn').textContent = String(state.n);
     $('vb').textContent = String(state.clusterSize);
@@ -644,6 +675,10 @@
 
     $('fld_d').className = 'field' + (state.H === 1 ? ' disabled' : '');
     $('fld_sv').className = 'field' + (state.H === 1 ? ' disabled' : '');
+    $('fld_skew').className = 'field' + (state.H === 1 ? ' disabled' : '');
+    $('hintSkew').textContent = state.H === 1
+      ? '只有一层时层容量分布没有意义'
+      : '各层容量是否相等，0 等容量；越大越偏斜，首层可占掉一半以上';
     $('fld_b').style.display = state.method === 'cluster' ? '' : 'none';
     $('fld_cost').style.display = state.method === 'strat_cost' ? '' : 'none';
     $('vc').textContent = state.costRatio.toFixed(1);
@@ -661,6 +696,7 @@
     $('fH').value = String(state.H);
     $('fd').value = String(state.d);
     $('fsv').value = String(state.sv);
+    $('fSkew').value = String(state.skew);
     $('fN').value = String(state.N);
   }
 
@@ -668,10 +704,10 @@
   function refresh() {
     clampState();
 
-    var key = [state.N, state.H, state.d, state.sv, state.order, state.seed, state.clusterSize].join('|');
+    var key = [state.N, state.H, state.d, state.sv, state.skew, state.order, state.seed, state.clusterSize].join('|');
     if (key !== popKey) {
       pop = SL.buildPopulation({
-        N: state.N, H: state.H, d: state.d, sv: state.sv, sigma: 1, mu: 100,
+        N: state.N, H: state.H, d: state.d, sv: state.sv, skew: state.skew, sigma: 1, mu: 100,
         order: state.order, seed: state.seed, clusterSize: state.clusterSize
       });
       popKey = key;
@@ -711,6 +747,7 @@
   bindRange('fH', 'H');
   bindRange('fd', 'd');
   bindRange('fsv', 'sv');
+  bindRange('fSkew', 'skew');
   bindRange('fN', 'N');
   bindRange('fn', 'n');
   bindRange('fb', 'clusterSize');
@@ -762,7 +799,8 @@
     var meta = [
       '# 抽样设计实验室 · 单次运行导出',
       '# 生成时间,' + new Date().toLocaleString('zh-CN'),
-      '# 总体, N=' + pop.N + '; H=' + pop.H + '; d=' + state.d + '; s=' + state.sv + '; 排列=' + (state.order === 'sorted' ? '按值升序' : '随机打乱') + '; 种子=' + state.seed,
+      '# 总体, N=' + pop.N + '; H=' + pop.H + '; d=' + state.d + '; s=' + state.sv + '; 层容量偏斜=' + state.skew + '; 排列=' + (state.order === 'sorted' ? '按值升序' : '随机打乱') + '; 种子=' + state.seed,
+      '# 层容量, ' + pop.strata.map(function (s) { return s.count; }).join('/'),
       '# 设计, ' + state.method + '; 设定样本量=' + state.n + '; 实际样本量=' + plan.nEff + '; 群大小=' + state.clusterSize + '; 层成本比=' + state.costRatio,
       '# 重复次数, ' + sim.R + '; 运行批次=' + state.runSeq,
       '# 总体真值 mu=' + pop.muTrue.toFixed(6),
@@ -790,12 +828,14 @@
 
   /* ---------------- 预设对比 ---------------- */
   var PRESETS = [
-    { H: 3, d: 3, sv: 0.5, order: 'random', method: 'strat_prop', n: 120, clusterSize: 20, tol: 0.2 },
-    { H: 3, d: 3, sv: 0.5, order: 'sorted', method: 'cluster', n: 120, clusterSize: 20, tol: 0.2 },
-    { H: 3, d: 3, sv: 0.8, order: 'random', method: 'strat_neyman', n: 120, clusterSize: 20, tol: 0.2 },
-    { H: 3, d: 3, sv: 0.5, order: 'sorted', method: 'sys', n: 120, clusterSize: 20, tol: 0.2 },
-    { H: 3, d: 3, sv: 0.5, order: 'random', method: 'strat_cost', n: 120, clusterSize: 20, costRatio: 9, tol: 0.2 },
-    { H: 3, d: 3, sv: 0.5, order: 'random', method: 'srs_wor', n: 120, clusterSize: 20, tol: 0.15 }
+    { H: 3, d: 3, sv: 0.5, skew: 0, order: 'random', method: 'strat_prop', n: 120, clusterSize: 20, tol: 0.2 },
+    { H: 3, d: 3, sv: 0.5, skew: 0, order: 'sorted', method: 'cluster', n: 120, clusterSize: 20, tol: 0.2 },
+    { H: 3, d: 3, sv: 0.8, skew: 0, order: 'random', method: 'strat_neyman', n: 120, clusterSize: 20, tol: 0.2 },
+    { H: 3, d: 3, sv: 0.5, skew: 0, order: 'sorted', method: 'sys', n: 120, clusterSize: 20, tol: 0.2 },
+    { H: 3, d: 3, sv: 0.5, skew: 0, order: 'random', method: 'strat_cost', n: 120, clusterSize: 20, costRatio: 9, tol: 0.2 },
+    { H: 3, d: 3, sv: 0.5, skew: 0, order: 'random', method: 'srs_wor', n: 120, clusterSize: 20, tol: 0.15 },
+    { H: 12, d: 5, sv: 0.5, skew: 0, order: 'random', method: 'strat_neyman', n: 120, clusterSize: 20, N: 5000, tol: 0.2 },
+    { H: 6, d: 3, sv: 0.5, skew: 1, order: 'random', method: 'strat_prop', n: 120, clusterSize: 20, N: 5000, tol: 0.2 }
   ];
 
   function setSeg(id, val) {
@@ -811,6 +851,7 @@
     $('fH').value = String(state.H);
     $('fd').value = String(state.d);
     $('fsv').value = String(state.sv);
+    $('fSkew').value = String(state.skew);
     $('fN').value = String(state.N);
     $('fn').value = String(state.n);
     $('fb').value = String(state.clusterSize);
