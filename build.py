@@ -3,6 +3,14 @@ import os
 
 base = os.path.dirname(os.path.abspath(__file__))
 
+UI_PARTS = [
+    'ui/part1_base_charts.js',
+    'ui/part2_draw_se_panels.js',
+    'ui/part3_flow_ledger.js',
+    'ui/part4_state_refresh.js',
+    'ui/part5_events_presets.js',
+]
+
 
 def read(name):
     with open(os.path.join(base, name), encoding='utf-8') as f:
@@ -11,7 +19,7 @@ def read(name):
 
 tpl = read('template.html')
 core = read('sampling-core.js') + '\n;\n' + read('survey-engine.js')
-ui = read('ui.js')
+ui = ''.join(read(p) for p in UI_PARTS)
 
 for blob_name, blob in (('core', core), ('ui', ui)):
     if '</script' in blob.lower():
