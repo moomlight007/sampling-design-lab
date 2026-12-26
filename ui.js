@@ -845,19 +845,21 @@
     return map[m] || m;
   }
 
-  /* 样本清单：单元位置、所属层、群号、观测值、入样概率与权重 */
+  /* 样本清单：单元位置、所属层、群号、观测值、入样概率与权重。
+     layer 在总体里是 0 起，导出时换成 1 起，与界面层号对齐；
+     整群是抽群全查，单元入样概率等于群被抽中的比例 m/M，权重取 M/m，其余等概率设计用 N/n。 */
   function unitRows(u) {
     var tr = u.tr, planU = u.plan, rows = [], i;
     var nEff = Math.max(1, planU.nEff);
     var wDefault = pop.N / nEff;
+    if (planU.method === 'cluster' && planU.m > 0 && planU.M > 0) wDefault = planU.M / planU.m;
     for (i = 0; i < tr.idx.length; i++) {
-      var pos = tr.idx[i], h = pop.H > 1 ? pop.layer[pos] : 1;
+      var pos = tr.idx[i], h0 = pop.layer[pos];
       var w = wDefault;
       if (planU.nh) {
-        var hh = h - 1;
-        w = pop.strata[hh].count / Math.max(1, planU.nh[hh]);
+        w = pop.strata[h0].count / Math.max(1, planU.nh[h0]);
       }
-      rows.push([i + 1, pos + 1, h, Math.floor(pos / pop.clusterSize) + 1,
+      rows.push([i + 1, pos + 1, h0 + 1, Math.floor(pos / pop.clusterSize) + 1,
         pop.y[pos].toFixed(6), (1 / w).toFixed(8), w.toFixed(4)].join(','));
     }
     return rows;
@@ -1041,9 +1043,17 @@
     schedule();
   });
 
+  /* 重抽也算一次运行，跟预调查、正式调查一样记进台账，界面写的「每次重抽都记一条」才对得上。
+     先同步刷新再记，写进台账的才是这一次的结果，而不是上一次的。 */
   $('btnRun').addEventListener('click', function () {
     state.runSeq += 1;
-    schedule();
+    refresh();
+    var dEmp = sim.empVar / th.vSrs;
+    var dUsed = Math.abs(dEmp - th.deff) / Math.max(0.01, th.deff) > 0.25 ? dEmp : th.deff;
+    ledgerPush({
+      stage: '重复抽样', method: state.method, n: plan.nEff, nIssue: '',
+      ybar: sim.meanOfMeans, se: sim.empSE, deff: dUsed, cov: sim.coverage, note: 'R=' + sim.R
+    });
   });
 
   $('segOrder').addEventListener('click', function (e) {
@@ -1146,7 +1156,7 @@
       '# 阶段,' + (lastUnits.tag === 'pilot' ? '预调查' : '正式调查'),
       '# 总体,N=' + pop.N + '; H=' + pop.H + '; d=' + state.d + '; s=' + state.sv + '; 层容量偏斜=' + state.skew + '; 排列=' + (state.order === 'sorted' ? '按值升序' : '随机打乱') + '; 种子=' + state.seed,
       '# 设计,' + methodLabel(state.method) + '; 设定样本量=' + pl.n + '; 实际入样=' + pl.nEff + '; 群大小=' + pop.clusterSize,
-      '# 说明,入样概率按等概率设计取 n/N；分层按 N_h/n_h，权重为其倒数',
+      '# 说明,入样概率按等概率设计取 n/N；分层按 N_h/n_h；整群按抽中群数比 m/M，权重均为其倒数',
       '序号,单元位置,所属层,所在群,观测值,入样概率,设计权重'
     ];
     download('样本清单_' + (lastUnits.tag === 'pilot' ? '预' : '正') + '调查_' + state.method + '_n' + pl.nEff + '.csv',
