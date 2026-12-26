@@ -12,13 +12,13 @@ https://jcns5ylp5fxw.doubao.link/app/app_17mqpr6yx8e
 
 ## 七种设计
 
-| 方法 | 估计量 | 方差 | 自由度 |
+| 方法 | 估计量 | 方差 | 区间自由度 |
 | --- | --- | --- | --- |
 | 简单随机·无放回 | 样本均值 | (1−n/N)·s²/n | n−1 |
 | 简单随机·有放回 | 样本均值 | s²/n | n−1 |
-| 分层·比例分配 | ΣW_h·ȳ_h | ΣW_h²(1−n_h/N_h)·s_h²/n_h | n−H |
-| 分层·内曼最优 | 同上，n_h ∝ N_h·S_h | 同上 | n−H |
-| 分层·成本最优 | 同上，n_h ∝ N_h·S_h/√c_h | 同上 | n−H |
+| 分层·比例分配 | ΣW_h·ȳ_h | ΣW_h²(1−n_h/N_h)·s_h²/n_h | Satterthwaite 有效自由度 |
+| 分层·内曼最优 | 同上，n_h ∝ N_h·S_h | 同上 | Satterthwaite 有效自由度 |
+| 分层·成本最优 | 同上，n_h ∝ N_h·S_h/√c_h | 同上 | Satterthwaite 有效自由度 |
 | 整群·抽群全查 | 比率估计 Σt_i/ΣM_i | (1−m/M)·s_e²/(m·M̄²) | m−1 |
 | 系统·等距抽取 | 样本均值 | (1−n/N)·s²/n（SRSWOR 近似） | n−1 |
 
@@ -26,17 +26,47 @@ https://jcns5ylp5fxw.doubao.link/app/app_17mqpr6yx8e
 
 整群走比率估计，原因是总体规模 N 不一定被群大小 b 整除：分群用 ⌈N/b⌉ 个群，末群短一截，抽样框覆盖全部 N 个单元。等群规模时 s_e²=M̄²s_b²，公式退化为常见的 (1−m/M)s_b²/m。
 
+## 总体结构：层数不设死
+
+层数上限跟着总体规模走，规则是每层至少 40 个单元、最多 24 层（`maxLayers`）：N=200 时最多 5 层，N≥960 时 24 层。每层不足 40 个单元时层内抽样几乎等于全查，比例分配与内曼分配的差别也会消失，所以不再往下开。
+
+层容量由偏斜系数控制，0 等容量，越大越向后倾斜（几何衰减，尾层保底 40 个单元）。N=5000、H=6 时实测：
+
+| 偏斜系数 | 各层容量 | 最小层 |
+| --- | --- | --- |
+| 0 | 834/834/833/833/833/833 | 833 |
+| 0.5 | 1609/1166/846/613/444/322 | 322 |
+| 1 | 2773/1248/561/253/114/51 | 51 |
+
+等容量时层权 W_h 是常数，比例分配与内曼的差别只剩各层标准差；容量一偏斜 W_h 也参与进来。同样 n=120、六层、偏斜系数 1 时，比例分配给出 66/30/13/6/3/2、DEFF 0.518，内曼给出 52/32/18/10/5/3、DEFF 0.478。
+
+## 区间自由度用 Satterthwaite
+
+分层抽样不取固定的 n−H，而是每次抽样按各层方差贡献折算有效自由度：
+
+df = (Σa_h)² / Σ[a_h²/(n_h−1)]，a_h = W_h²(1−n_h/N_h)s_h²/n_h
+
+层数多、单层样本少时，n−H 会高估自由度。二十层、每层两个样本（H=20、N=2000、n=40，各跑 20000 次）两种处理的覆盖率为：
+
+| 样本量 n | 平均 Satterthwaite 自由度 | Satterthwaite 覆盖率 | 固定 n−H 覆盖率 |
+| --- | --- | --- | --- |
+| 40 | 3.3 | 0.955 | 0.898 |
+| 60 | 18.7 | 0.960 | 0.953 |
+| 120 | 15.0 | 0.962 | 0.944 |
+
+换算结果由 `verify-edge.js` 输出，写进 `VERIFY.md` 第四节。
+
 ## 界面上有什么
 
-左侧是总体结构（层数、层间跨度 d、层内离散差异 s、总体规模、排列顺序、随机种子）和抽样设计（方法、样本量、群大小、层成本比、目标区间半宽）。右侧从指标卡开始：
+左侧是总体结构（层数、层容量分布、层间跨度 d、层内离散差异 s、总体规模、排列顺序、随机种子）和抽样设计（方法、样本量、群大小、层成本比、目标区间半宽）。右侧从指标卡开始：
 
 - **八张指标卡**：实际样本量、有效样本量 n/DEFF、经验标准误与理论标准误、DEFF、95% 覆盖率、平均区间宽度、估计偏差。整群时 DEFF 卡额外给出反解出的组内相关系数 ρ̂=(DEFF−1)/(b̄−1)。
-- **总体分布**：各层用不同深浅叠画，竖线是总体真值 μ。
+- **总体分布**：各层用不同深浅叠画，层数多时颜色按明度插值，竖线是总体真值 μ。
 - **估计值的抽样分布**：R 次重复的估计值直方图，灰曲线是以经验标准误为尺度的正态近似。
 - **95% 置信区间**：每次抽样一条竖线，绿色盖住真值、红色没盖住；底部条带是全程 R 次的累积覆盖率，横轴与上方主图不同，它在看"覆盖率这个长期频率如何收敛"。
 - **标准误随样本量的变化**：从很小到 N/2 逐点计算当前设计与简单随机的理论标准误，标出当前 n 和反推得到的最小 n。
 - **反推样本量**：给定目标半宽，倒算当前设计需要多大 n。半宽 t₀.₉₇₅,df(n)·√v(n) 随 n 单调下降，先二分定位再逐个试，取满足要求的最小整数 n；简单随机无放回与闭式解 n=n₀/(1+n₀/N) 一致。
-- **六个预设**：默认、层间分明、整群·有序、系统·有序、成本最优、反推练习。
+- **八个预设**：默认、层间分明、整群·有序、系统·有序、成本最优、反推练习、层数多、层容量悬殊。
 
 种子决定一切：同一组参数配同一个种子，刷新后结果逐位相同。随机数用 mulberry32，正态用 Box–Muller。
 
@@ -50,7 +80,8 @@ https://jcns5ylp5fxw.doubao.link/app/app_17mqpr6yx8e
 | R=20000 次下经验标准误与理论值相对偏差 | 七种设计均在 1.2% 以内 |
 | 平均方差估计 / 理论方差 | 0.999–1.008 |
 | 95% 区间实际覆盖率 | 0.945–0.967 |
-| 边界情形（六层小样本、极少群、n 超 N 钳制等） | 逐项跑过，见 VERIFY.md 第三节 |
+| 边界情形（十二层、二十四层、层容量悬殊、n 超 N 钳制等） | 逐项跑过，见 VERIFY.md 第三节 |
+| 层数上限、容量偏斜、超大层数的自由度对比 | 见 VERIFY.md 第四节 |
 
 几条顺带被数值确认的关系：层间跨度 d 从 0 增到 3，分层比例分配的 DEFF 从 1.000 降到 0.441；按值排序的总体上整群 DEFF 几乎等于群大小本身（b=5/10/20/40 → 5.00/10.01/20.06/40.23）；成本比设到 9 时，内曼的样本量 20/40/60 重排成 41/37/42，DEFF 从 0.383 升到 0.447。
 
@@ -62,7 +93,7 @@ https://jcns5ylp5fxw.doubao.link/app/app_17mqpr6yx8e
 
 ```bash
 node dump-js.js             # 七种设计的理论值与蒙特卡洛结果 → js_result.json
-node verify-edge.js         # 边界参数、分配检查、DEFF 关系 → edge_result.json
+node verify-edge.js         # 边界参数、层数与容量、自由度对比 → edge_result.json
 node export-for-python.js    # 导出同一份总体 → pop_for_py.json
 python3 verify-py.py        # Python 独立重算 → py_result.json
 python3 gen-verify.py       # 汇总成 VERIFY.md
@@ -71,27 +102,29 @@ python3 build.py            # template.html + sampling-core.js + ui.js → index
 
 页面与验证脚本共用同一个 `sampling-core.js`，浏览器里看到的数与验证记录里的数是同一套代码算出来的。依赖只有 Python 的 numpy/scipy 与标准库，Node 侧无第三方包。
 
-`sampling-core.js` 的对外接口：`buildPopulation`、`makePlan`、`oneTrial`、`simulate`、`theory`、`critValue`、`solveN`、`strataCost`、`seCurve`、`tInv`、`tCDF`、`mulberry32`、`gauss`。`makePlan(pop, method, n, clusterSize, costRatio)`，方法名为 `srs_wor / srs_wr / strat_prop / strat_neyman / strat_cost / cluster / sys`。
+`sampling-core.js` 的对外接口：`buildPopulation`、`maxLayers`、`strataSizes`、`makePlan`、`oneTrial`、`simulate`、`theory`、`critValue`、`solveN`、`strataCost`、`seCurve`、`tInv`、`tCDF`、`tCrit975`、`mulberry32`、`gauss`。`buildPopulation({N, H, d, sv, skew, order, seed, clusterSize})`，`makePlan(pop, method, n, clusterSize, costRatio)`，方法名为 `srs_wor / srs_wr / strat_prop / strat_neyman / strat_cost / cluster / sys`。`oneTrial` 在分层时额外返回本次抽样的 Satterthwaite 自由度。
 
 ## 已知近似与边界
 
 以下取舍写在代码里，也写在页面说明区，不是待修的 bug：
 
-- 分层方差用 n−H 作自由度，Satterthwaite 近似会更准；层数多、单层样本少时覆盖率会轻微偏离。
 - 系统抽样的理论方差标为 SRSWOR 近似。按值排序后真实方差可能只有它的十分之一，此时界面显示的覆盖率会接近 100%，应以经验标准误为准。
 - 整群只抽到少数几个群时，方差估计的分布偏斜，t(m−1) 分位数能缓解但补不平；惯例要求至少 30 个 PSU。
 - 样本量上限 min(500, N/2)，避免抽样比逼近 1 时方差退化为 0、覆盖率失去意义。
-- 分层时某层样本不足 2 个则无法估计层内方差，界面按每层至少 2 个处理，并在提示里说明实际样本量与设定值的出入。
+- 分层时每层不足 2 个样本，层内方差无法估计，方差项退回该层总体方差，区间偏保守；样本量少于层数时有的层抽不到样本，估计会偏，界面会明确提示。
+- 层容量偏斜按几何衰减实现，与真实调查里城乡、规模分层的形状只是近似，具体容量需要在构造总体时自己定。
 - 成本只用一个线性比例概括各层差异，真实调查中各层成本由访员路程、访问难度等决定，需要逐层填。
+- Satterthwaite 自由度按各层方差贡献的变异换算，是常用近似而非精确分布；层数极多、单层一个样本时它同样失去依据，只能靠“方差项退回总体方差”兜底。
 
 ## 参考
 
-- Cochran, W. G. (1977). *Sampling Techniques*, 3rd ed. Wiley.（各设计的方差公式与整群比率估计）
+- Cochran, W. G. (1977). *Sampling Techniques*, 3rd ed. Wiley.（各设计的方差公式、整群比率估计、分层自由度）
 - Kish, L. (1965). *Survey Sampling*. Wiley.（设计效应与 DEFF = 1+(b−1)ρ）
+- Satterthwaite, F. E. (1946). An approximate distribution of estimates of variance components. *Biometrics Bulletin*, 2(6), 110–114.
 - United Nations (2005). *Household Sample Surveys in Developing and Transition Countries*, Ch. 6.（设计效应与有效样本量的实务口径）https://unstats.un.org/unsd/hhsurveys/pdf/chapter_6.pdf
 - Valliant, R., Dever, J. A., Kreuter, F. PracTools: Tools for Designing and Weighting Survey Samples.（`nEdge`、`strAlloc`）https://cran.r-project.org/web/packages/PracTools/
 - Rossman/Chance Applet Collection.（抽样分布交互演示的界面参照）http://www.rossmanchance.com/applets/
 
 ## 许可
 
-MIT，见 `LICENSE`。
+非商业许可，见 `LICENSE`：允许教学、自学、学术研究与非营利使用，允许修改与分发；禁止商业使用，禁止把代码或文档用于训练、微调、评测任何 AI 模型，其中明确且不限于 Anthropic 的 Claude 系列。衍生作品需沿用同一许可。
