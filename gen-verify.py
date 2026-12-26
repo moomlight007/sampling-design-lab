@@ -7,7 +7,9 @@ import scipy
 
 js = json.load(open('js_result.json'))
 py = {r['method']: r for r in json.load(open('py_result.json'))}
-edge = json.load(open('edge_result.json'))
+_edge = json.load(open('edge_result.json'))
+edge = _edge['rows']
+extra = _edge['extra']
 env = js['env']
 
 names = {
@@ -51,7 +53,8 @@ for r in js['rows']:
              f'{r["cov"]:.3f} | {py[m]["cov"]:.3f} | {r["mean_v"] / r["th_v"]:.3f} | {r["deff"]:.3f} |')
 L.append('')
 L.append('两点说明。系统抽样的理论值只是 SRSWOR 近似，随机排列下经验值偏高约 1%；'
-         '整群抽样只抽到 4 个群，区间用 t(3) 分位数而非 1.96，否则小群数下方差估计的偏斜会让覆盖率明显偏离名义值。\n')
+         '整群抽样只抽到 4 个群，区间用 t(3) 分位数而非 1.96，否则小群数下方差估计的偏斜会让覆盖率明显偏离名义值。'
+         '分层抽样不取固定的 n−H，而是逐次按各层方差贡献折算 Satterthwaite 有效自由度，细节见第四节。\n')
 
 L.append('## 三、边界情形\n')
 L.append('滑块拖到两端时最容易出错，逐项跑过：\n')
@@ -66,10 +69,51 @@ for e in edge:
         L.append(f'| {e["tag"]} | {e["neff"]} | {e["th_se"]:.4f} | {e["emp_se"]:.4f} | '
                  f'{rel} | {cov} |')
 L.append('')
-L.append('其中「样本量达到总体规模」一例的方差为 0，覆盖率失去意义，界面把样本量上限限制在 N/2 以避免这种退化。'
+L.append('其中「n 超过 N 的钳制」一例把样本量钳到 N/2，而这一总体层内没有变异、方差为 0，覆盖率失去意义，'
+         '界面正是用 N/2 这个上限避免抽样比逼近 1 时的退化。'
          '「系统抽样大样本量」一例的偏差来自等距抽取在 N/n 为整数时只有少数几种可能样本，属设计本身的性质，不是实现错误。\n')
 
-L.append('## 四、定性关系的数值确认\n')
+L.append('## 四、层数与层容量的适用范围\n')
+L.append('层数上限不再写死，按总体规模自适应，每层至少留 40 个单元（`maxLayers`）：\n')
+L.append('| 总体规模 N | 层数上限 |')
+L.append('| --- | --- |')
+for r in extra['layerCap']:
+    L.append(f'| {r["N"]} | {r["maxH"]} |')
+L.append('')
+ch = extra['clampH']
+L.append(f'超过上限时按上限建：请求 H={ch["asked"]} 时实际建出 {ch["got"]} 层，各层容量合计 {ch["total"]}，与 N={ch["N"]} 相等，没有单元落在抽样框外。\n')
+L.append('层容量分布由偏斜系数控制，0 为等容量，越大越向后倾斜：\n')
+L.append('| 偏斜系数 | 各层容量（N=5000，H=6） | 合计 | 最小层 |')
+L.append('| --- | --- | --- | --- |')
+for r in extra['skewSizes']:
+    L.append(f'| {r["skew"]} | {"/".join(str(v) for v in r["sizes"])} | {r["total"]} | {min(r["sizes"])} |')
+L.append('')
+L.append('容量一偏斜，层权 W_h 就不再是常数，比例分配与内曼分配的分歧被拉开（n=120，偏斜系数 1）：\n')
+L.append('| 分配 | 各层样本量 | DEFF |')
+L.append('| --- | --- | --- |')
+for r in extra['skewAlloc']:
+    nm = '比例分配' if r['method'] == 'strat_prop' else '内曼分配'
+    L.append(f'| {nm} | {"/".join(str(v) for v in r["nh"])} | {r["deff"]:.3f} |')
+L.append('')
+L.append('层数一多，每层样本就少，区间自由度取固定的 n−H 会高估：同一总体（H=20，N=2000，偏斜系数 1）两种处理对比，'
+         '每次抽样按 Satterthwaite 折算自由度与一律取 n−H 各跑 20000 次：\n')
+L.append('| 样本量 n | 平均 Satterthwaite 自由度 | Satterthwaite 覆盖率 | 固定 n−H 覆盖率 | 估计偏差 |')
+L.append('| --- | --- | --- | --- | --- |')
+for r in extra['dfCompare']:
+    L.append(f'| {r["n"]} | {r["dfMean"]:.1f} | {r["covSat"]:.3f} | {r["covFix"]:.3f} | {r["bias"]:+.4f} |')
+L.append('')
+L.append('自由度并不随样本量单调上升：偏斜系数 1 下尾层的单元数本来就少（每层保底 40 个），n 从 60 加到 120 时新增的样本几乎都落在大层，'
+         '二十层里仍有十一层只有 2 个样本，而 Satterthwaite 公式由最小的那几个 n_h−1 主导。'
+         '这也意味着层数多、层容量悬殊时，加总样本量买不到区间精度，得先合并小层。\n')
+dg = extra['degenerate']
+L.append(f'n=40 时每层只有 2 个样本，固定 n−H 会给出 20 个自由度，覆盖率掉到 '
+         f'{extra["dfCompare"][0]["covFix"]:.3f}；按 Satterthwaite 折算成 {extra["dfCompare"][0]["dfMean"]:.1f} 个自由度后回到 '
+         f'{extra["dfCompare"][0]["covSat"]:.3f}。自由度越少、t 分位数越大，区间被放宽的那部分是必要的补偿，不是保守过头。\n')
+L.append(f'样本量少于层数时（n={dg["n"]}，H={dg["H"]}），分配降到每层 1 个，{dg["covered"]} 层全部有代表，偏差 {dg["bias"]:+.4f}；'
+         f'此时层内方差估不出来，方差项退回该层总体方差，覆盖率 {dg["cov"]:.3f} 属于偏保守而非失真。'
+         f'把样本量抬到 {dg["n2"]}，每层回到 2 个样本后覆盖率 {dg["cov2"]:.3f}、偏差 {dg["bias2"]:+.4f}。\n')
+
+L.append('## 五、定性关系的数值确认\n')
 L.append('层间差异 d 越大，分层相对简单随机的优势越明显；内曼分配在层内标准差不等时再压一层：\n')
 L.append('| 层间跨度 d | 分层·比例 DEFF | 分层·内曼 DEFF | 整群 DEFF |')
 L.append('| --- | --- | --- | --- |')
@@ -85,7 +129,7 @@ for r in js['clusterCurve']:
     L.append(f'| {r["b"]} | {r["m"]} | {r["neff"]} | {r["deff"]:.2f} |')
 L.append('')
 
-L.append('## 五、怎么复现\n')
+L.append('## 六、怎么复现\n')
 L.append('```bash')
 L.append('cd sampling-lab')
 L.append('node dump-js.js        # 生成 js_result.json')
