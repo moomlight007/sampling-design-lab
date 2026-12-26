@@ -10,6 +10,37 @@ https://jcns5ylp5fxw.doubao.link/app/app_17mqpr6yx8e
 
 也可以把源码 clone 下来，跑一遍 `python3 build.py` 得到 `index.html`，双击用浏览器打开，无需服务器。仓库不提交构建产物，避免源码与产物两份内容各改各的。
 
+## 实地情境扩展
+
+课堂上的标准模型假设应答率 100%、群大小相近、指标用连续均值、抽样严格随机。真实调查里这四条经常同时不成立。本轮在保持原七种模型逐位不变的前提下，新增独立的扩展引擎 `survey-engine.js`（全局名 `RW`），并接入界面左侧「实地情境扩展」分组：
+
+- **三种目标指标**：均值（默认）、比例（二项 0/1 指标，总体真实比例 `p0` 可精确设定，支持 Wald-t 区间与 Wilson 区间，Wilson 按 Korn–Graubard 有效样本量 `ñ = p̂(1−p̂)/v̂` 折算并截断到 `[2, 权重有效样本量]`）、总量（估计值与方差统一到总量尺度，样本量反推与目标半宽同样按总量口径）。
+- **二阶段放回 PPS**（`pps`）：按群规模占比有放回抽群（Hansen–Hurwitz 抽次思路，各层抽次数保底 6），每次抽中群后在群内无放回抽至多 `b` 个单元。单元权重为 `N_h / (m_h · b)`（末群不足 b 时按实际抽中数 `b_g` 计）。理论方差按单次抽群精确方差实时计算；「群规模变异系数」`bCv` 控制群规模不齐的程度，0 为等群大小。
+- **非概率配额抽样**（`quota`）：各层配额按层人口比例分配，层内用 Efraimidis–Spirakis 指数竞赛键值法按倾向权重抽取（键值为 `−ln(U)/qWeight`，等价于连续分布的加权无放回竞赛）。「配额选择倾向强度」`qBias` 控制被抽中倾向与结果变量相关的强弱；`qBias = 0` 时 `qWeight` 全为 1，严格退化为分层比例随机抽样。
+- **非随机无回答与四种权重调整**：开启「模拟回应率」（界面字段 `labRr`）低于 100% 后，每个单元按回应概率 `φ_i` 独立决定是否作答。`φ_i` 由两部分决定：三个辅助规模组之间的回应倾向差异（强度 `biasNr`）和组内不可校准残余 `mnar`（MNAR 比例）。`mnar = 0` 表示给定辅助规模组后回应与结果独立（严格 MAR），事后分层与 raking 能把偏差基本消掉；调大 `mnar` 可观察组内不可观测偏差导致的校准失效。
+  三种辅助规模组是按与 `y` 相关的框内辅助指标三等分形成的（模拟抽样框已知的规模档信息，人数约各占 1/3），校准只用这组已知的总体结构信息，不用结果变量的真值。四种权重方式：
+  1. **不调整（none）**：沿用原设计权重 `w0`；
+  2. **权重类别调整（resp）**：把每个辅助组内回应者的权重放大到本次抽中样本该组的设计权重和；
+  3. **事后分层（ps）**：按「层 × 辅助组」交叉格把权重校准到已知的交叉格总体人数 `N_{hg}`（截断时只用非空交叉格）；
+  4. **Raking / 迭代比例拟合（rake）**：做 30 轮 IPF，同时匹配已知的层边际人口 `N_h` 与辅助组边际人口，只用边际不用交叉分布。
+
+  方差估计用 GREG/Hájek 线性化残差（`none` 沿用围绕均值的加权残差，等权时严格退化为原公式；`ps` 用饱和交叉格工作模型；`resp` 与 `rake` 用含层与组哑变量的可加工作模型，`numpy.linalg.lstsq` 等价的最小二乘正规方程加微小岭正则求解）。
+
+- **扩展情境下的预调查 → 正式调查**：开启上述任一扩展后，切到预调查或正式调查阶段即可走完整流程。预调查样本给出逐层抽中数、回应数与回应样本的 `ŝ_h`（比例模式为各层 `p̂_h`），用预调查估计的离散度反推达到目标半宽所需的有效样本量；发放量按回收放大系数折算（无回答模拟开启时用总体真实平均回应率 `meanPhi`，否则用「预期响应率 `rr`」滑块）；正式调查后两批样本按逆方差 `1/v` 合并（因为校准权重已对齐外部人口边际，简单按人数合并并不合适）。下方批次表的「预计半宽」同样按预调查估计的层内离散度推算，与推荐样本量口径一致。
+- **权重调整横向对比面板**：只要开启了无回答模拟或选择了配额抽样，右栏会自动显示「四种权重调整横向对比」表（每种方法各 1000 次模拟、共用同一批随机数种子），列出模拟偏差、区间覆盖率、平均半宽、权重有效样本量 `(Σw)²/Σw²` 与平均回应人数，参数停下后自动刷新。
+- **扩展样本清单导出**：抽过预调查或正式调查后，点「导出样本清单 CSV」可得到 10 列清单：序号、单元位置、所属层、所在群、辅助规模组、连续值 `y`、二项指标 `z`、原设计权重、是否回应、调整后最终权重（未回应行为 0）。还没抽过任何样本时直接点该按钮，会按当前参数即时抽一次并导出。
+
+### 两个容易混淆的回应率参数
+
+| 参数 | 界面名称 | 控制什么 |
+| --- | --- | --- |
+| `labRr`（`cfg.rr`） | 模拟回应率（无回答） | 每个抽中单元实际作答的概率，决定是否产生无回答偏差 |
+| `rr` | 预期响应率 | 只在预调查规划里把「所需有效样本量」放大成「所需发放量」用，不参与模拟作答 |
+
+### 原模型零回归保证
+
+`makePlan`、`theory`、`simulate`、`oneTrial` 在同时满足「七种基础方法之一 + 目标为均值 + 不做权重调整 + 模拟回应率为 100%」时，直接调用 `sampling-core.js` 的原函数。`sampling-core.js` 一字未改；实测原七种方法的抽样计划与结果和原版最大绝对差为 0，重跑原验证链生成的 `VERIFY.md` 前六节与上一版逐字节一致。只有打开了扩展参数，才会进入 `RW` 的计算分支。
+
 ## 七种设计
 
 | 方法 | 估计量 | 方差 | 区间自由度 |
@@ -89,7 +120,7 @@ V(\\bar y_c)=\\frac{n_0^2V_0+n_1^2V_1}{(n_0+n_1)^2}$$
 - **95% 置信区间**：每次抽样一条竖线，绿色盖住真值、红色没盖住；底部条带是全程 R 次的累积覆盖率，横轴与上方主图不同，它在看“覆盖率这个长期频率如何收敛”。
 - **标准误随样本量的变化**：从很小到 N/2 逐点计算当前设计与简单随机的理论标准误，标出当前 n 和反推得到的最小 n。
 - **反推样本量**：给定目标半宽，倒算当前设计需要多大 n。半宽 t₀.₉₇₅,df(n)·√v(n) 随 n 单调下降，先二分定位再逐个试，取满足要求的最小整数 n；简单随机无放回与闭式解 n=n₀/(1+n₀/N) 一致。
-- **八个预设**：默认、层间分明、整群·有序、系统·有序、成本最优、反推练习、层数多、层容量悬殊。
+- **十四个预设**：前 8 个为课堂模型预设（分层节省、整群代价、内曼分歧、系统排序陷阱、成本比、反推样本量、多层自由度、层容量悬殊），后 6 个为实地情境预设（低比例 Wald 失效、住户二阶段 PPS、电话调查无回答与 raking、强 MNAR 残余偏差、商场配额偏差、流失随访预调查到正式调查全流程）。切换预设会自动重置扩展字段，不会在点回课堂预设后残留无回答参数。
 - **预调查 / 正式调查**：见上一节。预调查面板给逐层 ŝ_h 与真值的相对误差，正式调查面板给单次结果、合并结果与批次计划。
 - **运行记录与导出**：每次重抽、预调查、正式调查往浏览器本地（localStorage）记一条，最多 50 条，可导出 CSV、可清空。另外两个导出：最近一次抽样的样本清单（单元位置、所属层、所在群、观测值、入样概率、设计权重）与当前方案 JSON（总体结构、分配结果、理论方差、预调查估计、推荐值），JSON 可直接拿去复现或写进报告附录。
 
@@ -124,12 +155,31 @@ node verify-pilot.js        # 预调查→正式调查的闭环检验 → pilot_
 node export-for-python.js    # 导出同一份总体 → pop_for_py.json
 python3 verify-py.py        # Python 独立重算 → py_result.json
 python3 gen-verify.py       # 汇总成 VERIFY.md
-python3 build.py            # template.html + sampling-core.js + ui.js → index.html
+node verify-survey.js       # 扩展引擎 JS 断言检验 → survey_js_result.json
+node export-survey-for-python.js  # 导出扩展总体与 JS 对比目标 → survey_for_py.json、py_js_nr_targets.json
+python3 verify-survey-py.py # Python 独立重算扩展引擎并与 JS 交叉比对 → survey_py_result.json
+python3 gen-verify.py       # 再跑一次把扩展验证结果写入 VERIFY.md 第七节
+python3 build.py            # template.html + sampling-core.js + survey-engine.js + ui.js → index.html
 ```
 
-页面与验证脚本共用同一个 `sampling-core.js`，浏览器里看到的数与验证记录里的数是同一套代码算出来的。依赖只有 Python 的 numpy/scipy 与标准库，Node 侧无第三方包。
+`survey-engine.js`（`RW`）的对外接口：`enrich`、`normCfg`、`isBaseMode`、`makePlan`、`theory`、`truth`、`oneTrial`、`simulate`、`solveN`、`pilotDraw`、`recommendN`、`compareAdjustments`、`makeBuf`。`enrich(pop, {seed, p0, rr, biasNr, mnar, qBias, bCv})` 在原总体上附加二项指标 `z`、回应倾向 `phi`、辅助组号 `grp` 与倾向权重 `qWeight`。
+
+页面与验证脚本共用同一个 `sampling-core.js`，扩展功能再叠加 `survey-engine.js`，浏览器里看到的数与验证记录里的数是同一套代码算出来的。依赖只有 Python 的 numpy/scipy 与标准库，Node 侧无第三方包。
 
 `sampling-core.js` 的对外接口：`buildPopulation`、`maxLayers`、`strataSizes`、`makePlan`、`oneTrial`、`simulate`、`theory`、`critValue`、`solveN`、`strataCost`、`seCurve`、`tInv`、`tCDF`、`tCrit975`、`mulberry32`、`gauss`，以及调查阶段的 `pilotPlan`、`pilotDraw`、`pilotEstimate`、`recommendN`、`combineTrial`、`planningPop`。`buildPopulation({N, H, d, sv, skew, order, seed, clusterSize})`，`makePlan(pop, method, n, clusterSize, costRatio)`，`pilotPlan(pop, method, nOrM, clusterSize, costRatio)`（整群按群数），`recommendN(pop, method, est, targetHalf, clusterSize, costRatio, respRate)`，方法名为 `srs_wor / srs_wr / strat_prop / strat_neyman / strat_cost / cluster / sys`。`oneTrial` 在分层时额外返回本次抽样的 Satterthwaite 自由度，传第五个参数 `true` 时还返回抽中单元位置、样本标准差与逐层统计量。
+
+## 扩展部分的实测数字与适用边界
+
+以下数字均来自 `verify-survey.js`（R=12000）与 `verify-survey-py.py`（R=6000）的实际输出，完整表格见 `VERIFY.md` 第七节：
+
+- **低比例区间**：n=200、p=0.008 时，简单随机下 Wald 区间覆盖率只有 0.8034，换 Wilson 后升到 0.9809（分层比例下 0.8071 → 0.9808）。Wilson 在极稀疏计数下略偏保守，并不是恰好 95%。
+- **二阶段放回 PPS**：n=240、每次抽 b=10 个单元（共 24 个抽次），单层总体下理论 SE 0.0632 / 经验 SE 0.0633（覆盖率 0.9503）；三层总体等群时理论 0.0697 / 经验 0.0693（覆盖率 0.9502），群规模变异系数 0.6 时理论 0.0694 / 经验 0.0700（覆盖率 0.9483），理论相对经验最大差 0.81%。
+- **无回答校准（回应率 70%、回应倾向差异 0.8）**：严格 MAR（`mnar=0`）时，简单随机下未调整偏差 0.276（覆盖率 50.1%），事后分层纠到 −0.0051（覆盖率 93.7%），raking 纠到 −0.0047（覆盖率 94.5%）；分层比例下 raking 覆盖率 94.8%。轻度 MNAR（`mnar=0.15`）时 raking 偏差仍有 0.0111（简单随机）/ 0.0100（分层）。强 MNAR（`mnar=0.8`）时，raking 在简单随机下仍残留偏差 0.0767、覆盖率只有 83.6%——边际校准救不了组内不可观测偏差。
+- **为什么「权重类别调整」偏差纠得好、覆盖率却常偏低**：它的目标权重和取自本次抽中样本自身的组构成（本身是随机量），而单次区间用的线性化工作模型方差没计入这部分目标波动。实测在简单随机下它的经验标准误约 0.129，而平均名义 SE 只有 0.083，所以即使 `mnar=0`、点估计偏差只有 −0.0028，区间覆盖率也只有 0.79 左右。看它的纠偏效果请看「模拟偏差」列；要区间覆盖率达到 95% 附近，用事后分层或 raking。这也是界面横向对比表展示模拟经验结果而不拿名义方差下结论的原因。
+- **非概率配额校准有限**：倾向强度 `qBias=0` 时配额抽样偏差 −0.0016、覆盖率 94.8%，与分层比例随机抽样一致；`qBias=0.3` 时不调整偏差 0.209、覆盖率 34.0%，事后分层只能纠到 0.151（覆盖率 52.0%），raking 纠到 0.163（48.6%）；`qBias=0.45` 时不调整偏差 0.313（覆盖率仅 5.4%），raking 后仍残留偏差 0.244。注意「权重类别调整」对配额偏差完全不起作用（偏差仍是 0.209 / 0.313），因为它只对齐样本自身的组构成，纠不了组内的选择倾向偏差。这与 Mercer 等（2017）在 *Public Opinion Quarterly* 非概率样本专刊中的结论方向一致。
+- **样本量反推**：均值目标半宽 0.25 反推 `n=75`（`solveHalf=0.248`）；比例目标半宽 0.04 反推 `n=419`（`solveHalf=0.0400`）；总量目标半宽 1200 反推 `n=81`（`solveHalf=1190.4`）。预调查小样本估出的离散度偏低时，推荐样本量仍可能偏小，扩展闭环给出的正式调查单次覆盖率在部分参数下会低于 95%（例如预设「流失随访」单次覆盖约 89%–93%），界面如实展示不粉饰。
+
+Python 独立复核部分：5 项总体精确理论量（真实比例 `pTrue`、二项总体方差、整体与分层两种无回答理论偏差、PPS 总理论方差）JS 与 Python 绝对差均在 `1.55e-13` 以内；事后分层交叉格约束最大残差 `2.27e-13`、raking 边际约束最大残差 `4.55e-13`。8 组独立蒙特卡洛（Python R=6000、JS R=12000、各自独立随机流）的偏差差最大 0.0033，经验 SE 相对差最大 1.79%，覆盖率差最大 0.0142，均在脚本设定的蒙特卡洛容差内通过断言。
 
 ## 已知近似与边界
 
@@ -146,6 +196,9 @@ python3 build.py            # template.html + sampling-core.js + ui.js → index
 - 合并预调查与正式样本时，区间按合并样本量取 t 分位数，没有对两批样本的自由度分开折算，属保守方向的简化。
 - 响应率是对全部层的统一假设。真实调查里城乡、性别等子总体的响应率不同，单一系数会让低响应子总体的精度不达标，需要分层各设响应率或事后追加。
 - 样本清单里的设计权重是逆概率权重的近似：简单随机与系统抽样取 N/n，分层取 N_h/n_h，整群取 M/m（抽群全查时，单元被抽中的概率就是它所在群被抽中的比例）；有放回抽样的真实入样概率是 1−(1−1/N)^n，清单按 n/N 近似，n 远小于 N 时两者差在万分位。
+- 扩展 PPS 是放回 PPS（Hansen–Hurwitz）加二阶段内无放回抽样：当抽次 m_h 相对层内群总数 M 不可忽略时，放回 PPS 会因「重复抽中同一群」带来一定过覆盖或方差近似偏差，界面通过各层抽次方差与线性化残差估计方差，未引入 PPS 无放回所需的联合入样概率（Sen–Yates–Grundy）。单次抽群方差 vh1 按当前群内抽取数 b 实时精确计算，不缓存死公式。
+- 配额抽样的倾向权重是本工具设定的可解释模拟参数（含辅助组均值与组内离差两部分），用于演示「选择倾向与结果相关时会发生什么」，不是从真实拦访问卷里估计出来的倾向得分模型。
+- 辅助规模组被假定为抽样框已知的外部信息（组人数、交叉格人数、层边际人数均可用于校准）。真实调查中如果辅助变量的总体边际来自不准确的外部台账，校准也会把台账误差带进来，本模拟暂不含台账误差。
 
 ## 参考
 
@@ -158,6 +211,12 @@ python3 build.py            # template.html + sampling-core.js + ui.js → index
 - Valliant, R., Dever, J. A., Kreuter, F. PracTools: Tools for Designing and Weighting Survey Samples.（`nEdge`、`strAlloc`、两阶段与停止规则）https://cran.r-project.org/web/packages/PracTools/
 - SampleSizeCalculator: Sample Size Calculator under Complex Survey Design.（无先验 CV 时先抽预调查）https://cran.r-project.org/web/packages/SampleSizeCalculator/
 - Rossman/Chance Applet Collection.（抽样分布交互演示的界面参照）http://www.rossmanchance.com/applets/
+- Hansen, M. H., & Hurwitz, W. N. (1943). On the theory of sampling from finite populations. 放回 PPS 抽次均值与方差讲义见 Penn State STAT 506 Lesson 9：https://online.stat.psu.edu/stat506/Lesson09
+- Efraimidis, P. S., & Spirakis, P. G. (2006). Weighted random sampling with a reservoir. *Information Processing Letters*, 97(5), 181–185.（配额层内加权竞赛键值抽样的等价原理）
+- Korn, E. L., & Graubard, B. I. (1998) 比例区间有效样本量折算思路，以及 R survey 包 `svyciprop` 文档（Wilson 等区间口径）：https://rdrr.io/cran/survey/man/svyciprop.html ；低患病率二项比例区间模拟研究参考：https://pmc.ncbi.nlm.nih.gov/articles/PMC6690503/
+- Survey Practice: 非回答权重调整中权重类别调整、事后分层与 raking 的区别及校准的目标口径：https://www.surveypractice.org/article/2809 ；校准目标与 GREG 加权 https://nationalcouncil.artsci.wustl.edu/web/packages/weightflow/vignettes/calibration.html
+- Groves, R. M. 等关于无回答误差与 AAPOR 标准回应率/无回答偏差分解的资料：https://aapor.org/wp-content/uploads/2023/01/Presentation-Slides.pdf ；National Academies 关于无回答与调整方法的章节：https://www.nationalacademies.org/read/10206/chapter/7
+- Mercer, A. W., Kreuter, F., Keeter, S., & Stuart, E. A. (2017). Theory and Practice in Nonprobability Surveys: Parallels between Causal Inference and Survey Inference. *Public Opinion Quarterly*, 81(S1), 250–271. https://doi.org/10.1093/poq/nfw060 （非概率样本与加权校准能做什么、不能做什么）https://academic.oup.com/poq/article/81/S1/250/3749176
 
 ## 许可
 

@@ -1,5 +1,5 @@
 """合并 JS 与 Python 的验证结果，生成验证记录"""
-import json
+import json, os
 import platform
 import sys
 import numpy
@@ -160,7 +160,95 @@ if _cl['nMax'] >= 500:
              f'最大值正好等于求解器上限 500，说明有个别种子的预调查把群间方差估得偏大、推荐值被钳在上限。'
              '群数只有 8 个时这种波动无法避免，实际执行要么先抽更多群，要么按上限发放。\n')
 
-L.append('## 七、怎么复现\n')
+import json as _json
+if os.path.exists('survey_js_result.json') and os.path.exists('survey_py_result.json'):
+    _sjs = _json.load(open('survey_js_result.json', encoding='utf-8'))
+    _spy = _json.load(open('survey_py_result.json', encoding='utf-8'))
+    L.append('## 七、实地情境扩展验证（survey-engine.js）')
+    L.append('')
+    L.append('本节由 `gen-verify.py` 读取 `survey_js_result.json`（Node，R=%d）与 `survey_py_result.json`（Python 独立实现，R=6000）自动生成。'
+             '扩展引擎默认参数下逐位委托 `sampling-core.js`，所有扩展功能关闭时与原七种模型完全一致。' % _sjs['env']['R'])
+    L.append('')
+    L.append('### 7.1 原模型零回归与比例区间 Wald / Wilson')
+    L.append('')
+    L.append(f"七种基础方法在关闭扩展时的参数与抽样计划与原引擎逐位比较，最大绝对差 = `{_sjs['zeroRegression']['maxAbsDiff']}`。")
+    L.append('')
+    L.append('比例真值 p 由总体构造精确控制（按潜变量排序赋前 k 个为 1，pTrue 严格等于设定 p0），n=200，R=12000。Wilson 区间使用 Korn–Graubard 有效样本量折算。')
+    L.append('')
+    L.append('| 设计 | 比例真值 p | 区间方法 | 理论 SE | 经验 SE | 模拟偏差 | 区间覆盖率 |')
+    L.append('| --- | --- | --- | --- | --- | --- | --- |')
+    for _r in _sjs['prop']:
+        L.append(f"| {_r['method']} | {_r['p0']:.3f} | {_r['interval']} | {_r['thSE']:.4f} | {_r['empSE']:.4f} | {_r['bias']:+.4f} | {_r['coverage']:.4f} |")
+    L.append('')
+    L.append('低比例 p=0.008 时 Wald 覆盖率掉到 0.80 左右（正态近似在极稀疏计数下失效），Wilson 回到 0.98 左右（极稀疏格略偏保守，并非精确 95%）。')
+    L.append('')
+
+    L.append('### 7.2 二阶段放回 PPS（不等群规模，规模变异系数 bCv）')
+    L.append('')
+    L.append('PPS 按群规模占比有放回抽群（抽次 m_h 各层保底 6 次），每次在群内无放回抽至多 b 个单元，权重 w = N_h / (m_h·b_g)。理论方差按 Hansen–Hurwitz 单次抽群精确方差计算，方差估计用抽次聚合的线性化残差。')
+    L.append('')
+    L.append('| 层数 | bCv | 层抽次 m_h | 抽中单元数 | 理论 SE | 经验 SE | 理论相对经验差 | 覆盖率 |')
+    L.append('| --- | --- | --- | --- | --- | --- | --- | --- |')
+    for _r in _sjs['pps']:
+        _rel = _r['seRelDiff'] * 100 if abs(_r['seRelDiff']) < 1 else _r['seRelDiff']
+        L.append(f"| {_r['H']} | {_r['bCv']} | {','.join(map(str, _r['mh']))} | {_r['nEffPlan']} | {_r['thSE']:.4f} | {_r['empSE']:.4f} | {_rel:+.2f}% | {_r['coverage']:.4f} |")
+    L.append('')
+
+    L.append('### 7.3 非随机无回答与四种权重调整')
+    L.append('')
+    L.append('回应率均值固定 0.70，组间回应倾向差异强度 0.8，组内不可校准 MNAR 残余取 0（严格 MAR）、0.15（轻度组内偏离）、0.8（强 MNAR）。')
+    L.append('未调整理论偏差区分两个口径：`nrBiasTheoryMean`（整体加权均值 AAPOR 公式 `[E(yφ)−μE(φ)]/E(φ)`）与 `nrBiasTheoryStratMean`（分层固定层权合成的理论偏差 `Σ W_h [E_h(yφ)/E_h(φ) − μ_h]`），后者消去了层间回应率差异。')
+    L.append('')
+    L.append('| MNAR 残余 | 设计 | 权重调整 | 模拟偏差 | 未调整理论偏差(对应口径) | 区间覆盖率 | 平均经验SE | 平均名义SE | 权重有效样本量 |')
+    L.append('| --- | --- | --- | --- | --- | --- | --- | --- | --- |')
+    for _g in _sjs['nonresponse']:
+        for _row in _g['rows']:
+            _tb = _g['theoryBiasNone']
+            _adj_cn = {'none': '不调整', 'resp': '权重类别调整', 'ps': '事后分层(交叉格)', 'rake': 'Raking(边际)'}[_row['adj']]
+            L.append(f"| {_g['mnar']} | {_g['method']} | {_adj_cn} | {_row['bias']:+.4f} | {_tb:+.4f} | {_row['coverage']:.4f} | {_row['empSE']:.4f} | {_row['meanSE']:.4f} | {_row['nEffWMean']:.1f} |")
+    L.append('')
+    L.append('注：上表「未调整理论偏差」列取自 `survey_js_result.json` 中对应设计的未调整理论偏差字段。权重类别调整（resp）的校准目标来自本次抽中样本自身的组权重和，其线性化名义 SE 不含目标随机波动，所以出现偏差已纠到很小但名义区间覆盖率偏低的现象。')
+    L.append('')
+
+    L.append('### 7.4 非概率配额抽样（选择倾向强度 qBias）')
+    L.append('')
+    L.append('各层配额按层人口比例分配，层内用 Efraimidis–Spirakis 指数竞赛键值法按倾向权重抽取。qBias=0 时退化为纯随机分层比例样本；qBias>0 时产生非概率选择偏差。')
+    L.append('')
+    L.append('| qBias | 权重调整 | 模拟偏差 | 区间覆盖率 | 权重有效样本量 |')
+    L.append('| --- | --- | --- | --- | --- |')
+    for _q in _sjs['quota']:
+        for _row in _q['rows']:
+            _adj_cn = {'none': '不调整', 'resp': '权重类别调整', 'ps': '事后分层(交叉格)', 'rake': 'Raking(边际)'}[_row['adj']]
+            L.append(f"| {_q['qBias']} | {_adj_cn} | {_row['bias']:+.4f} | {_row['coverage']:.4f} | {_row['nEffWMean']:.1f} |")
+    L.append('')
+    L.append('结论：事后分层与 raking 能借助外部已知人口边际减轻配额偏差，但无法根除；权重类别调整只对齐样本自身组构成，对组内选择偏差基本无效。')
+    L.append('')
+
+    L.append('### 7.5 Python 独立重算与双语言交叉核对')
+    L.append('')
+    L.append('Python 端不调用任何 JS 代码，用 numpy/scipy 重写总体精确理论量、IPF 30 轮校准与 numpy.linalg.lstsq 的 GREG 线性化方差。')
+    L.append('')
+    L.append('| 精确核对项 | Python 值 | JS 值 | 绝对差 |')
+    L.append('| --- | --- | --- | --- |')
+    for _e in _spy['exact']:
+        L.append(f"| {_e['name']} | {_e['py']:.10f} | {_e['js']:.10f} | {_e['absDiff']:.2e} |")
+    L.append('')
+    _cal = _spy.get('calibrationExact')
+    if _cal:
+        L.append(f"校准约束最大残差：事后分层交叉格 = `{_cal}`" if isinstance(_cal, (int, float)) else f"校准约束记录：`{_cal}`")
+        L.append('')
+    L.append('| 设计 | 权重调整 | Python 偏差 | JS 偏差 | 偏差差 | Python 经验SE | JS 经验SE | SE 相对差 | Python 覆盖率 | JS 覆盖率 |')
+    L.append('| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |')
+    for _s in _spy['sim']:
+        _j = _s.get('js') or {}
+        _cd = _s.get('crossDiff') or {}
+        if _j:
+            L.append(f"| {_s['method']} | {_s['adj']} | {_s['bias']:.4f} | {_j['bias']:.4f} | {_cd.get('bias', 0):.4f} | {_s['empSE']:.4f} | {_j['empSE']:.4f} | {_cd.get('relSE', 0)*100:.2f}% | {_s['cov']:.4f} | {_j['cov']:.4f} |")
+    L.append('')
+    L.append('JS 与 Python 使用不同随机数发生器与不同种子流，抽样抽中单元互不相同；上表交叉差均在蒙特卡洛误差阈值（|Δbias|<0.015、SE 相对差<6%、|Δcov|<0.025）内通过断言。')
+    L.append('')
+
+L.append('## 八、怎么复现\n')
 L.append('```bash')
 L.append('cd sampling-lab')
 L.append('node dump-js.js        # 生成 js_result.json')
@@ -168,7 +256,11 @@ L.append('node verify-edge.js    # 生成 edge_result.json')
 L.append('node verify-pilot.js   # 生成 pilot_result.json（预调查闭环）')
 L.append('node export-for-python.js   # 导出同一份总体给 Python')
 L.append('python3 verify-py.py   # 生成 py_result.json')
-L.append('python3 gen-verify.py  # 生成本文件')
+L.append('python3 gen-verify.py  # 生成本文件（含第七节扩展结果）')
+L.append('node verify-survey.js          # 扩展引擎断言测试，生成 survey_js_result.json')
+L.append('node export-survey-for-python.js   # 生成 survey_for_py.json 与 py_js_nr_targets.json')
+L.append('python3 verify-survey-py.py    # Python 独立交叉复核，生成 survey_py_result.json')
+L.append('python3 gen-verify.py          # 再次运行把第七节写入本文件')
 L.append('```')
 L.append('')
 L.append('随机数用 mulberry32，种子写在脚本里；同一参数配同一种子，结果逐位一致。页面与脚本共用同一个 `sampling-core.js`，'
