@@ -2,7 +2,7 @@
 
 一个单文件网页：调总体结构和抽样方案，实时看同一份数据在不同设计下的标准误、设计效应和置信区间覆盖率。所有计算在浏览器本地完成，不上传数据、不联网。
 
-它解决的是抽样课上一个不太直观的问题——教材给出七八个方差公式，学生背得出，却说不清"分层到底比简单随机省多少""整群的代价为什么约等于群大小""系统抽样在排序总体上为什么会让区间宽得离谱"。这里把一个固定的总体摆出来，让每种设计在同一个总体、同一个样本量上各抽若干次，把公式给出的理论值和真刀真枪抽出来的经验值并排放在一屏里。
+它解决的是抽样课上一个不太直观的问题——教材给出七八个方差公式，学生背得出，却说不清“分层到底比简单随机省多少”“整群的代价为什么约等于群大小”“系统抽样在排序总体上为什么会让区间宽得离谱”。这里把一个固定的总体摆出来，让每种设计在同一个总体、同一个样本量上各抽若干次，把公式给出的理论值和真刀真枪抽出来的经验值并排放在一屏里。
 
 ## 在线演示
 
@@ -56,6 +56,29 @@ df = (Σa_h)² / Σ[a_h²/(n_h−1)]，a_h = W_h²(1−n_h/N_h)s_h²/n_h
 
 换算结果由 `verify-edge.js` 输出，写进 `VERIFY.md` 第四节。
 
+## 预调查与正式调查
+
+页面顶部有设计 / 预调查 / 正式调查三个阶段的切换。前一段是实验室玩法，后两段把参数接回真实的调查流程：正式调查需要多大样本，先由一小批预调查估出来，而不是拍一个数。
+
+预调查抽 n₀ 个单元（分层时每层至少 2 个，界面默认按 4H 取），给出三样东西：各层样本标准差 ŝ_h、用 ŝ_h 重算的设计效应、以及据此反解的有效样本量 n_eff。反解沿用同一套 `solveN`，只是把总体真值 S_h 换成 ŝ_h（`planningPop` 复制一份总体改掉离散程度，其余函数原样跑）。这个替换是分开的：真值只出现在“对照”那一列，规划走的是 ŝ。
+
+发放量按响应率的倒数放大：
+
+$$n_{\\text{issue}}=\\left\\lceil n_{\\text{eff}} / r \\right\\rceil$$
+
+不是“加 10%”。响应率 80% 时，313 个有效样本要发 392 份，加 10% 只有 345 份，做完只剩 276 个有效样本。
+
+正式调查跑完可以把预调查样本并进来，两次独立抽样按样本量加权：
+
+$$\\bar y_c=\\frac{n_0\\bar y_0+n_1\\bar y_1}{n_0+n_1},\\qquad
+V(\\bar y_c)=\\frac{n_0^2V_0+n_1^2V_1}{(n_0+n_1)^2}$$
+
+合并只在同一设计、同一分层口径下成立；页面把两个样本量都显示出来，便于回退。批次表按累计发放量估半宽，逐批看何时达标，对应实务里的“事后追加样本”——每批做完用真实响应率替换预估的 r，再算下一批。
+
+这套流程的依据：复杂设计样本量按 n=n′·deff 放大（《抽样技术》第 5 版式 8.3）；无先验信息时先抽预调查估离散程度再定正式样本量（CRAN `SampleSizeCalculator` 的做法）；预调查样本并入正式估计属两阶段抽样（Cochran 1977 的双重抽样）；分批追加与停止规则见 PracTools 的 two-phase 与 stopping rule。
+
+`VERIFY.md` 第六节给了这个闭环的实测：同一总体换 200 个种子各做一次预调查，取推荐样本量的 10%/50%/90% 分位各跑 3000 次正式调查，覆盖率落在 0.946–0.956。
+
 ## 界面上有什么
 
 左侧是总体结构（层数、层容量分布、层间跨度 d、层内离散差异 s、总体规模、排列顺序、随机种子）和抽样设计（方法、样本量、群大小、层成本比、目标区间半宽）。右侧从指标卡开始：
@@ -63,10 +86,12 @@ df = (Σa_h)² / Σ[a_h²/(n_h−1)]，a_h = W_h²(1−n_h/N_h)s_h²/n_h
 - **八张指标卡**：实际样本量、有效样本量 n/DEFF、经验标准误与理论标准误、DEFF、95% 覆盖率、平均区间宽度、估计偏差。整群时 DEFF 卡额外给出反解出的组内相关系数 ρ̂=(DEFF−1)/(b̄−1)。
 - **总体分布**：各层用不同深浅叠画，层数多时颜色按明度插值，竖线是总体真值 μ。
 - **估计值的抽样分布**：R 次重复的估计值直方图，灰曲线是以经验标准误为尺度的正态近似。
-- **95% 置信区间**：每次抽样一条竖线，绿色盖住真值、红色没盖住；底部条带是全程 R 次的累积覆盖率，横轴与上方主图不同，它在看"覆盖率这个长期频率如何收敛"。
+- **95% 置信区间**：每次抽样一条竖线，绿色盖住真值、红色没盖住；底部条带是全程 R 次的累积覆盖率，横轴与上方主图不同，它在看“覆盖率这个长期频率如何收敛”。
 - **标准误随样本量的变化**：从很小到 N/2 逐点计算当前设计与简单随机的理论标准误，标出当前 n 和反推得到的最小 n。
 - **反推样本量**：给定目标半宽，倒算当前设计需要多大 n。半宽 t₀.₉₇₅,df(n)·√v(n) 随 n 单调下降，先二分定位再逐个试，取满足要求的最小整数 n；简单随机无放回与闭式解 n=n₀/(1+n₀/N) 一致。
 - **八个预设**：默认、层间分明、整群·有序、系统·有序、成本最优、反推练习、层数多、层容量悬殊。
+- **预调查 / 正式调查**：见上一节。预调查面板给逐层 ŝ_h 与真值的相对误差，正式调查面板给单次结果、合并结果与批次计划。
+- **运行记录与导出**：每次重抽、预调查、正式调查往浏览器本地（localStorage）记一条，最多 50 条，可导出 CSV、可清空。另外两个导出：最近一次抽样的样本清单（单元位置、所属层、所在群、观测值、入样概率、设计权重）与当前方案 JSON（总体结构、分配结果、理论方差、预调查估计、推荐值），JSON 可直接拿去复现或写进报告附录。
 
 种子决定一切：同一组参数配同一个种子，刷新后结果逐位相同。随机数用 mulberry32，正态用 Box–Muller。
 
@@ -82,6 +107,7 @@ df = (Σa_h)² / Σ[a_h²/(n_h−1)]，a_h = W_h²(1−n_h/N_h)s_h²/n_h
 | 95% 区间实际覆盖率 | 0.945–0.967 |
 | 边界情形（十二层、二十四层、层容量悬殊、n 超 N 钳制等） | 逐项跑过，见 VERIFY.md 第三节 |
 | 层数上限、容量偏斜、超大层数的自由度对比 | 见 VERIFY.md 第四节 |
+| 预调查推荐样本量的覆盖率（200 个种子 × 3000 次） | 0.946–0.956，见 VERIFY.md 第六节 |
 
 几条顺带被数值确认的关系：层间跨度 d 从 0 增到 3，分层比例分配的 DEFF 从 1.000 降到 0.441；按值排序的总体上整群 DEFF 几乎等于群大小本身（b=5/10/20/40 → 5.00/10.01/20.06/40.23）；成本比设到 9 时，内曼的样本量 20/40/60 重排成 41/37/42，DEFF 从 0.383 升到 0.447。
 
@@ -94,6 +120,7 @@ df = (Σa_h)² / Σ[a_h²/(n_h−1)]，a_h = W_h²(1−n_h/N_h)s_h²/n_h
 ```bash
 node dump-js.js             # 七种设计的理论值与蒙特卡洛结果 → js_result.json
 node verify-edge.js         # 边界参数、层数与容量、自由度对比 → edge_result.json
+node verify-pilot.js        # 预调查→正式调查的闭环检验 → pilot_result.json
 node export-for-python.js    # 导出同一份总体 → pop_for_py.json
 python3 verify-py.py        # Python 独立重算 → py_result.json
 python3 gen-verify.py       # 汇总成 VERIFY.md
@@ -102,7 +129,7 @@ python3 build.py            # template.html + sampling-core.js + ui.js → index
 
 页面与验证脚本共用同一个 `sampling-core.js`，浏览器里看到的数与验证记录里的数是同一套代码算出来的。依赖只有 Python 的 numpy/scipy 与标准库，Node 侧无第三方包。
 
-`sampling-core.js` 的对外接口：`buildPopulation`、`maxLayers`、`strataSizes`、`makePlan`、`oneTrial`、`simulate`、`theory`、`critValue`、`solveN`、`strataCost`、`seCurve`、`tInv`、`tCDF`、`tCrit975`、`mulberry32`、`gauss`。`buildPopulation({N, H, d, sv, skew, order, seed, clusterSize})`，`makePlan(pop, method, n, clusterSize, costRatio)`，方法名为 `srs_wor / srs_wr / strat_prop / strat_neyman / strat_cost / cluster / sys`。`oneTrial` 在分层时额外返回本次抽样的 Satterthwaite 自由度。
+`sampling-core.js` 的对外接口：`buildPopulation`、`maxLayers`、`strataSizes`、`makePlan`、`oneTrial`、`simulate`、`theory`、`critValue`、`solveN`、`strataCost`、`seCurve`、`tInv`、`tCDF`、`tCrit975`、`mulberry32`、`gauss`，以及调查阶段的 `pilotPlan`、`pilotDraw`、`pilotEstimate`、`recommendN`、`combineTrial`、`planningPop`。`buildPopulation({N, H, d, sv, skew, order, seed, clusterSize})`，`makePlan(pop, method, n, clusterSize, costRatio)`，`pilotPlan(pop, method, nOrM, clusterSize, costRatio)`（整群按群数），`recommendN(pop, method, est, targetHalf, clusterSize, costRatio, respRate)`，方法名为 `srs_wor / srs_wr / strat_prop / strat_neyman / strat_cost / cluster / sys`。`oneTrial` 在分层时额外返回本次抽样的 Satterthwaite 自由度，传第五个参数 `true` 时还返回抽中单元位置、样本标准差与逐层统计量。
 
 ## 已知近似与边界
 
@@ -115,16 +142,24 @@ python3 build.py            # template.html + sampling-core.js + ui.js → index
 - 层容量偏斜按几何衰减实现，与真实调查里城乡、规模分层的形状只是近似，具体容量需要在构造总体时自己定。
 - 成本只用一个线性比例概括各层差异，真实调查中各层成本由访员路程、访问难度等决定，需要逐层填。
 - Satterthwaite 自由度按各层方差贡献的变异换算，是常用近似而非精确分布；层数极多、单层一个样本时它同样失去依据，只能靠“方差项退回总体方差”兜底。
+- 预调查用的 ŝ_h 来自几十个单元，样本标准差的中位数低于真值，DEFF 与推荐样本量会随之偏小（分层每层 8 个单元时 DEFF 估成 0.346，真值 0.423）。界面给了“ŝ 若偏小 25%”的对照值，正式调查单次结果仍可能落在目标精度之外，需要用实测区间复核。
+- 合并预调查与正式样本时，区间按合并样本量取 t 分位数，没有对两批样本的自由度分开折算，属保守方向的简化。
+- 响应率是对全部层的统一假设。真实调查里城乡、性别等子总体的响应率不同，单一系数会让低响应子总体的精度不达标，需要分层各设响应率或事后追加。
 
 ## 参考
 
-- Cochran, W. G. (1977). *Sampling Techniques*, 3rd ed. Wiley.（各设计的方差公式、整群比率估计、分层自由度）
+- Cochran, W. G. (1977). *Sampling Techniques*, 3rd ed. Wiley.（各设计的方差公式、整群比率估计、分层自由度、两阶段抽样与双重分层）
 - Kish, L. (1965). *Survey Sampling*. Wiley.（设计效应与 DEFF = 1+(b−1)ρ）
 - Satterthwaite, F. E. (1946). An approximate distribution of estimates of variance components. *Biometrics Bulletin*, 2(6), 110–114.
+- 金勇进等《抽样技术》第 5 版，中国人民大学出版社。（复杂设计样本量 n=n′·deff，式 8.3）http://jiaowu.ruc.edu.cn/docs/2021-12/44a5200118d94708bc514545d83479e8.pdf
+- 中国社会科学院人口与劳动经济研究所（2025）。社会调查中的样本量管理——事前样本放大还是事后样本追加？http://iple.cssn.cn/kycg/xslw/202506/P020250624657771118176.pdf
 - United Nations (2005). *Household Sample Surveys in Developing and Transition Countries*, Ch. 6.（设计效应与有效样本量的实务口径）https://unstats.un.org/unsd/hhsurveys/pdf/chapter_6.pdf
-- Valliant, R., Dever, J. A., Kreuter, F. PracTools: Tools for Designing and Weighting Survey Samples.（`nEdge`、`strAlloc`）https://cran.r-project.org/web/packages/PracTools/
+- Valliant, R., Dever, J. A., Kreuter, F. PracTools: Tools for Designing and Weighting Survey Samples.（`nEdge`、`strAlloc`、两阶段与停止规则）https://cran.r-project.org/web/packages/PracTools/
+- SampleSizeCalculator: Sample Size Calculator under Complex Survey Design.（无先验 CV 时先抽预调查）https://cran.r-project.org/web/packages/SampleSizeCalculator/
 - Rossman/Chance Applet Collection.（抽样分布交互演示的界面参照）http://www.rossmanchance.com/applets/
 
 ## 许可
 
-非商业许可，见 `LICENSE`：允许教学、自学、学术研究与非营利使用，允许修改与分发；禁止商业使用，禁止把代码或文档用于训练、微调、评测任何 AI 模型，其中明确且不限于 Anthropic 的 Claude 系列。衍生作品需沿用同一许可。
+MIT，见 `LICENSE`。教学、研究、商业使用、修改与再分发都可以，保留版权声明即可。
+
+一句不构成许可附加条件的请求：若打算把代码或文档喂给生成式模型做训练或评测，方便的话先来信说一声，作者想知道它去了哪里。
