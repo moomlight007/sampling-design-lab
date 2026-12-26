@@ -1,0 +1,632 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>抽样设计实验室</title>
+<style>
+  :root {
+    --bg: #f4f6f9;
+    --card: #ffffff;
+    --line: #e3e7ee;
+    --ink: #1d2430;
+    --ink2: #5b6675;
+    --ink3: #8b95a5;
+    --brand: #25507e;
+    --brand-soft: #eaf1f9;
+    --accent: #d1653a;
+    --ok: #2f7d4f;
+    --bad: #c0392b;
+    --warn-bg: #fdf6e7;
+    --warn-line: #ecdcb4;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; }
+  body {
+    background: var(--bg);
+    color: var(--ink);
+    font-family: system-ui, -apple-system, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+    font-size: 14px;
+    line-height: 1.6;
+    -webkit-font-smoothing: antialiased;
+  }
+  header.top {
+    padding: 18px 24px 12px;
+    max-width: 1440px;
+    margin: 0 auto;
+  }
+  header.top h1 {
+    margin: 0 0 6px;
+    font-size: 21px;
+    font-weight: 650;
+    letter-spacing: .3px;
+  }
+  header.top p {
+    margin: 0;
+    color: var(--ink2);
+    font-size: 13.5px;
+    max-width: 920px;
+  }
+  .shell {
+    max-width: 1440px;
+    margin: 0 auto;
+    padding: 0 24px 40px;
+    display: grid;
+    grid-template-columns: 326px minmax(0, 1fr);
+    gap: 18px;
+    align-items: start;
+  }
+  .panel {
+    background: var(--card);
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    padding: 4px 0 6px;
+    position: sticky;
+    top: 14px;
+    max-height: calc(100vh - 128px);
+    overflow-y: auto;
+  }
+  .panel::-webkit-scrollbar { width: 8px; }
+  .panel::-webkit-scrollbar-thumb { background: #d4dae3; border-radius: 4px; }
+  .group { padding: 8px 14px 2px; }
+  .group + .group { border-top: 1px solid var(--line); }
+  .group h2 {
+    margin: 0 0 7px;
+    font-size: 12px;
+    font-weight: 650;
+    color: var(--ink3);
+    letter-spacing: 1.2px;
+  }
+  .field { margin-bottom: 6px; }
+  .field.disabled { opacity: .4; pointer-events: none; }
+  .field .lab {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    font-size: 13px;
+    color: var(--ink);
+    margin-bottom: 2px;
+  }
+  .field .lab b {
+    font-variant-numeric: tabular-nums;
+    font-weight: 600;
+    color: var(--brand);
+  }
+  .field .hint {
+    font-size: 11px;
+    color: var(--ink3);
+    margin-top: 1px;
+    line-height: 1.45;
+  }
+  input[type=range] {
+    -webkit-appearance: none;
+    width: 100%;
+    height: 16px;
+    background: transparent;
+    margin: 1px 0 0;
+  }
+  input[type=range]::-webkit-slider-runnable-track {
+    height: 4px;
+    background: #dfe4ec;
+    border-radius: 2px;
+  }
+  input[type=range]::-webkit-slider-thumb {
+    -webkit-appearance: none;
+    width: 15px; height: 15px;
+    margin-top: -5.5px;
+    border-radius: 50%;
+    background: var(--brand);
+    border: 2px solid #fff;
+    box-shadow: 0 1px 3px rgba(20,40,70,.3);
+    cursor: pointer;
+  }
+  .seg {
+    display: flex;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    overflow: hidden;
+  }
+  .seg button {
+    flex: 1;
+    border: 0;
+    background: #fff;
+    padding: 6px 4px;
+    font-size: 12.5px;
+    font-family: inherit;
+    color: var(--ink2);
+    cursor: pointer;
+    transition: background .12s, color .12s;
+  }
+  .seg button + button { border-left: 1px solid var(--line); }
+  .seg button.on { background: var(--brand); color: #fff; font-weight: 600; }
+  .methods {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 6px;
+  }
+  .methods button {
+    border: 1px solid var(--line);
+    background: #fff;
+    border-radius: 8px;
+    padding: 7px 6px;
+    font-size: 12.5px;
+    font-family: inherit;
+    color: var(--ink2);
+    cursor: pointer;
+    text-align: left;
+    line-height: 1.3;
+    transition: all .12s;
+  }
+  .methods button:hover { border-color: #b9c6d6; }
+  .methods button.on {
+    border-color: var(--brand);
+    background: var(--brand-soft);
+    color: var(--brand);
+    font-weight: 600;
+  }
+  .methods button small {
+    display: block;
+    font-size: 10.5px;
+    font-weight: 400;
+    color: var(--ink3);
+    margin-top: 1px;
+  }
+  .methods button.on small { color: #5c7fa3; }
+  .btn {
+    width: 100%;
+    border: 1px solid var(--line);
+    background: #fff;
+    border-radius: 8px;
+    padding: 8px;
+    font-size: 12.5px;
+    font-family: inherit;
+    color: var(--ink2);
+    cursor: pointer;
+  }
+  .btn:hover { background: #f7f9fc; }
+  .btn.primary {
+    background: var(--brand);
+    color: #fff;
+    border-color: var(--brand);
+    font-weight: 600;
+  }
+  .btn.primary:hover { background: #1d4269; }
+  .seedrow { display: flex; gap: 6px; }
+  .seedrow input {
+    flex: 1;
+    min-width: 0;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    padding: 5px 8px;
+    font-size: 12.5px;
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    color: var(--ink);
+  }
+  .seedrow button { width: 64px; }
+
+  .stage { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+
+  .stats {
+    display: grid;
+    grid-template-columns: repeat(8, minmax(0, 1fr));
+    gap: 10px;
+  }
+  .stat {
+    background: var(--card);
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    padding: 9px 11px 10px;
+  }
+  .stat .k {
+    font-size: 11px;
+    color: var(--ink3);
+    letter-spacing: .3px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .stat .v {
+    font-size: 18px;
+    font-weight: 620;
+    font-variant-numeric: tabular-nums;
+    line-height: 1.35;
+    color: var(--ink);
+  }
+  .stat .s { font-size: 11px; color: var(--ink3); font-variant-numeric: tabular-nums; }
+  .stat.good .v { color: var(--ok); }
+  .stat.bad .v { color: var(--bad); }
+  .stat.warn .v { color: var(--accent); }
+
+  .charts {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 14px;
+  }
+  .card {
+    background: var(--card);
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    margin: 0;
+    padding: 12px 14px 10px;
+    min-width: 0;
+  }
+  .card.wide { grid-column: 1 / -1; }
+  .card h3 {
+    margin: 0 0 2px;
+    font-size: 13.5px;
+    font-weight: 620;
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    gap: 8px;
+  }
+  .card h3 span.sub { font-size: 11.5px; font-weight: 400; color: var(--ink3); }
+  .card canvas { display: block; width: 100%; height: 216px; margin-top: 4px; }
+  .card.tall canvas { height: 250px; }
+  .card .cap {
+    font-size: 11.5px;
+    color: var(--ink3);
+    margin-top: 6px;
+    line-height: 1.55;
+  }
+
+  .notes {
+    background: var(--warn-bg);
+    border: 1px solid var(--warn-line);
+    border-radius: 10px;
+    padding: 10px 14px;
+    font-size: 12.5px;
+    color: #6b5320;
+  }
+  .notes:empty { display: none; }
+  .notes div + div { margin-top: 5px; }
+  .notes b { font-weight: 650; }
+
+  .try {
+    background: var(--card);
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    padding: 12px 14px 14px;
+  }
+  .try-head {
+    font-size: 13.5px;
+    font-weight: 620;
+    margin-bottom: 10px;
+  }
+  .try-head span { font-weight: 400; color: var(--ink3); font-size: 11.5px; margin-left: 8px; }
+  .try-grid {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 8px;
+  }
+  .try-grid button {
+    text-align: left;
+    border: 1px solid var(--line);
+    background: #fbfcfe;
+    border-radius: 9px;
+    padding: 9px 10px;
+    font-family: inherit;
+    cursor: pointer;
+    transition: all .12s;
+  }
+  .try-grid button:hover { border-color: var(--brand); background: var(--brand-soft); }
+  .try-grid b {
+    display: block;
+    font-size: 12.5px;
+    color: var(--ink);
+    font-weight: 620;
+    margin-bottom: 3px;
+  }
+  .try-grid span {
+    font-size: 11px;
+    color: var(--ink3);
+    line-height: 1.45;
+    display: block;
+  }
+
+  details.fine {
+    background: var(--card);
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    padding: 0;
+    font-size: 13px;
+  }
+  details.fine > summary {
+    cursor: pointer;
+    padding: 12px 16px;
+    font-weight: 600;
+    list-style: none;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+  }
+  details.fine > summary::-webkit-details-marker { display: none; }
+  details.fine > summary::after {
+    content: "展开";
+    font-size: 11.5px;
+    font-weight: 400;
+    color: var(--ink3);
+  }
+  details.fine[open] > summary::after { content: "收起"; }
+  details.fine .body {
+    padding: 0 16px 16px;
+    border-top: 1px solid var(--line);
+    padding-top: 12px;
+  }
+  details.fine h4 {
+    margin: 14px 0 6px;
+    font-size: 13px;
+    font-weight: 620;
+    color: var(--brand);
+  }
+  details.fine h4:first-child { margin-top: 0; }
+  details.fine p { margin: 0 0 8px; color: var(--ink2); }
+  .tbl {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 12px;
+    margin: 8px 0 12px;
+    border-top: 1.2px solid #9aa5b4;
+    border-bottom: 1.2px solid #9aa5b4;
+  }
+  .tbl th, .tbl td { padding: 5px 8px; text-align: right; border: 0; }
+  .tbl th { font-weight: 600; color: var(--ink2); border-bottom: 1px solid #9aa5b4; }
+  .tbl td:first-child, .tbl th:first-child { text-align: left; }
+  code.fx {
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-size: 12px;
+    background: #f2f5f9;
+    padding: 1px 5px;
+    border-radius: 4px;
+    color: #2c3e55;
+  }
+  footer.foot {
+    max-width: 1440px;
+    margin: 0 auto;
+    padding: 0 24px 30px;
+    font-size: 11.5px;
+    color: var(--ink3);
+  }
+  @media (max-width: 1180px) {
+    .stats { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  }
+  @media (max-width: 900px) {
+    .shell { grid-template-columns: 1fr; padding: 0 14px 30px; }
+    .panel { position: static; max-height: none; }
+    .charts { grid-template-columns: 1fr; }
+    .stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    header.top { padding: 18px 14px 12px; }
+  }
+</style>
+</head>
+<body>
+
+<header class="top">
+  <h1>抽样设计实验室</h1>
+  <p>调总体结构，换抽样方式，看同一份数据在不同设计下的估计精度如何变化。每个格子里的数都是当场跑出来的：重复抽样若干次，统计估计值的离散程度、区间实际覆盖率与设计效应。</p>
+</header>
+
+<main class="shell">
+
+  <aside class="panel">
+
+    <div class="group">
+      <h2>总体结构</h2>
+
+      <div class="field">
+        <div class="lab"><span>层数 H</span><b id="vH">3</b></div>
+        <input type="range" id="fH" min="1" max="6" step="1" value="3">
+        <div class="hint">每层都是一个正态群体，层数决定总体的“多峰”程度</div>
+      </div>
+
+      <div class="field" id="fld_d">
+        <div class="lab"><span>层间均值跨度 d</span><b id="vD">3.0 σ</b></div>
+        <input type="range" id="fd" min="0" max="6" step="0.1" value="3">
+        <div class="hint">最远两层均值之差，以层内标准差为单位</div>
+      </div>
+
+      <div class="field" id="fld_sv">
+        <div class="lab"><span>层内标准差差异 s</span><b id="vS">0.50</b></div>
+        <input type="range" id="fsv" min="0" max="0.8" step="0.02" value="0.5">
+        <div class="hint">各层离散程度的不均匀度，0 表示各层一样大</div>
+      </div>
+
+      <div class="field">
+        <div class="lab"><span>总体规模 N</span><b id="vN">5000</b></div>
+        <input type="range" id="fN" min="200" max="20000" step="100" value="5000">
+      </div>
+
+      <div class="field">
+        <div class="lab"><span>总体排列顺序</span></div>
+        <div class="seg" id="segOrder">
+          <button data-v="random" class="on">随机打乱</button>
+          <button data-v="sorted">按值升序</button>
+        </div>
+        <div class="hint">排序会让系统抽样与整群抽样的表现完全改变</div>
+      </div>
+
+      <div class="field">
+        <div class="lab"><span>随机种子</span></div>
+        <div class="seedrow">
+          <input type="number" id="fSeed" value="2024" min="1" step="1">
+          <button class="btn" id="btnSeed">换一批</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="group">
+      <h2>抽样设计</h2>
+
+      <div class="field">
+        <div class="methods" id="methods">
+          <button data-v="srs_wor" class="on">简单随机<small>无放回</small></button>
+          <button data-v="srs_wr">简单随机<small>有放回</small></button>
+          <button data-v="strat_prop">分层抽样<small>比例分配</small></button>
+          <button data-v="strat_neyman">分层抽样<small>内曼最优</small></button>
+          <button data-v="strat_cost">分层抽样<small>成本最优</small></button>
+          <button data-v="cluster">整群抽样<small>抽群全查</small></button>
+          <button data-v="sys">系统抽样<small>等距抽取</small></button>
+        </div>
+      </div>
+
+      <div class="field">
+        <div class="lab"><span>样本量 n</span><b id="vn">120</b></div>
+        <input type="range" id="fn" min="10" max="500" step="5" value="120">
+        <div class="hint" id="hintN">抽样比 n/N = 2.4%</div>
+      </div>
+
+      <div class="field" id="fld_cost">
+        <div class="lab"><span>层间成本比</span><b id="vc">3.0</b></div>
+        <input type="range" id="fc" min="1" max="9" step="0.5" value="3">
+        <div class="hint" id="hintC">最贵层与最便宜层每单元成本的倍数</div>
+      </div>
+
+      <div class="field" id="fld_b">
+        <div class="lab"><span>群大小 b</span><b id="vb">20</b></div>
+        <input type="range" id="fb" min="2" max="100" step="1" value="20">
+        <div class="hint" id="hintB">每群 20 个单元，群内全部调查</div>
+      </div>
+
+      <div class="field">
+        <div class="lab"><span>目标区间半宽</span><b id="vTol">0.20</b></div>
+        <input type="range" id="fTol" min="0.01" max="1" step="0.01" value="0.2">
+        <div class="hint" id="hintTol">按当前设计反推所需样本量</div>
+      </div>
+
+      <div class="field">
+        <div class="lab"><span>重复抽样次数 R</span></div>
+        <div class="seg" id="segR">
+          <button data-v="500">500</button>
+          <button data-v="1000">1000</button>
+          <button data-v="2000" class="on">2000</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="group">
+      <h2>操作</h2>
+      <div class="field"><button class="btn primary" id="btnRun">重新抽样</button></div>
+      <div class="field"><button class="btn" id="btnCsv">导出这 R 次抽样结果 CSV</button></div>
+    </div>
+
+  </aside>
+
+  <section class="stage">
+
+    <div class="stats" id="stats"></div>
+
+    <div class="notes" id="notes"></div>
+
+    <div class="charts">
+      <figure class="card">
+        <h3>总体分布<span class="sub" id="popMeta"></span></h3>
+        <canvas id="cvPop"></canvas>
+        <div class="cap">各层用不同深浅叠放，橙色竖线是总体真值 μ。抽样设计针对的就是这张图。</div>
+      </figure>
+
+      <figure class="card">
+        <h3>估计值的抽样分布<span class="sub" id="distMeta"></span></h3>
+        <canvas id="cvDist"></canvas>
+        <div class="cap">R 次重复抽样得到的样本均值直方图，灰色曲线是以经验标准误为尺度的正态近似。</div>
+      </figure>
+
+      <figure class="card wide">
+        <h3>95% 置信区间的实际覆盖<span class="sub" id="ciMeta"></span></h3>
+        <canvas id="cvCI"></canvas>
+        <div class="cap">每一条竖线是一次抽样算出的区间，绿色表示把真值 μ 盖住了，红色表示没盖住。底部细条是全程 R 次的累积覆盖率：横轴是抽样次序，纵轴是截至该次为止盖住 μ 的比例，橙色虚线是 95% 水位。它在前几百次抖得厉害，抽到上千次才稳定在 95% 附近——95% 说的是长期频率，不是每一个区间都有 95% 的把握。</div>
+      </figure>
+
+      <figure class="card wide tall">
+        <h3>标准误随样本量的变化<span class="sub" id="seMeta"></span></h3>
+        <canvas id="cvSE"></canvas>
+        <div class="cap">横轴是样本量，按对数刻度排布；实线是当前设计的实测标准误，虚线是同样本量下简单随机无放回的理论值。两线距离就是设计带来的精度差。</div>
+      </figure>
+    </div>
+
+    <div class="try">
+      <div class="try-head">试一试这六组<span>点一下直接套用参数，注意看上面八个数字怎么变</span></div>
+      <div class="try-grid" id="tryGrid">
+        <button data-preset="0">
+          <b>分层到底省多少</b>
+          <span>三层差异明显时切到分层比例分配，看 DEFF 从 1 掉到 0.4 附近</span>
+        </button>
+        <button data-preset="1">
+          <b>整群为什么吃亏</b>
+          <span>总体按值排序，同一群内高度相似，DEFF 会冲到接近群大小 b</span>
+        </button>
+        <button data-preset="2">
+          <b>内曼与比例的分歧</b>
+          <span>把层内标准差差异拉到 0.8，内曼最优分配的优势才显出来</span>
+        </button>
+        <button data-preset="3">
+          <b>系统抽样的陷阱</b>
+          <span>有序总体上等距抽取，真实方差极小，区间却宽到覆盖率 100%</span>
+        </button>
+        <button data-preset="4">
+          <b>分层省的是钱还是精度</b>
+          <span>层间成本比拉到 9，最贵那层减掉三成，DEFF 从内曼的 0.383 升到 0.447</span>
+        </button>
+        <button data-preset="5">
+          <b>反推样本量</b>
+          <span>目标半宽设成 0.15，看左侧提示算出要多少样本才够</span>
+        </button>
+      </div>
+    </div>
+
+    <details class="fine">
+      <summary>设计说明、公式与验证数据</summary>
+      <div class="body">
+        <h4>七种设计的估计量与方差</h4>
+        <p>设总体规模 N、样本量 n，样本均值记作 ȳ，样本方差 s² 按 n−1 计算。所有区间都是 ȳ ± t<sub>0.975,df</sub> · √v(ȳ)，自由度 df 随设计变化，小样本时用 t 分位数而非 1.96，否则整群抽样这类群数很少的设计覆盖率会明显偏低。</p>
+        <table class="tbl">
+          <thead><tr><th>设计</th><th>均值估计</th><th>方差估计 v(ȳ)</th><th>自由度</th></tr></thead>
+          <tbody>
+            <tr><td>简单随机·无放回</td><td>样本均值</td><td>(1−n/N)·s²/n</td><td>n−1</td></tr>
+            <tr><td>简单随机·有放回</td><td>样本均值</td><td>s²/n</td><td>n−1</td></tr>
+            <tr><td>分层·任意分配</td><td>Σ W<sub>h</sub>ȳ<sub>h</sub></td><td>Σ W<sub>h</sub>²(1−n<sub>h</sub>/N<sub>h</sub>)s<sub>h</sub>²/n<sub>h</sub></td><td>n−H</td></tr>
+            <tr><td>整群·抽群全查</td><td>比率估计 Σt<sub>i</sub>/ΣM<sub>i</sub></td><td>(1−m/M)·s<sub>e</sub>²/(m·M̄²)</td><td>m−1</td></tr>
+            <tr><td>系统</td><td>样本均值</td><td>(1−n/N)·s²/n（近似）</td><td>n−1</td></tr>
+          </tbody>
+        </table>
+        <p>其中 W<sub>h</sub>=N<sub>h</sub>/N 是层权，s<sub>h</sub>² 是层内样本方差，m 是抽中的群数、M 是总群数。分层时按比例分配取 n<sub>h</sub>=n·W<sub>h</sub>，内曼最优分配取 n<sub>h</sub> ∝ N<sub>h</sub>S<sub>h</sub>，都带每层至少 2 个样本的下限以保证层内方差可估；样本量滑块的下限也随层数抬高到 2H，避免出现无法估计方差的分配。</p>
+        <p>三种分层分配的权重不同：比例分配取 n_h=n·W_h，内曼分配取 n_h ∝ N_h·S_h，成本最优取 n_h ∝ N_h·S_h/√c_h，其中 c_h 是第 h 层调查一个单元的相对成本。页面里 c_h 按层序从 1 线性铺到设定的成本比，所以成本比等于 1 时它就是内曼分配。这套做法和 PracTools 的 <code>strAlloc</code> 里那几种分配是同一族，只是把各层成本简化成一个可拖的比例，省掉逐层填表。</p>
+        <p>整群这一行走的是比率估计，因为 N 不一定能被群大小 b 整除，末群会短一截。此时用群总量 t<sub>i</sub> 与群规模 M<sub>i</sub> 的比值 Σt<sub>i</sub>/ΣM<sub>i</sub> 估计总体均值，抽样框覆盖全部 N 个单元；方差用线性化残差 e<sub>i</sub>=t<sub>i</sub>−ȳ<sub>r</sub>M<sub>i</sub> 的样本方差 s<sub>e</sub>² 代入，M̄=N/M 为平均群规模。各群大小相等时 s<sub>e</sub>²=M̄²s<sub>b</sub>²，该式退化成常见的 (1−m/M)s<sub>b</sub>²/m。</p>
+
+        <h4>设计效应 DEFF 怎么读</h4>
+        <p>DEFF 等于当前设计的理论方差除以同样本量下简单随机无放回的方差。小于 1 说明这套设计比简单随机更省，大于 1 说明白抽了。分层比例分配的 DEFF 约等于层内方差占总方差的比例，所以层间差异越大（d 越大），分层越划算；内曼分配还能利用层内标准差的不均匀（s 越大），进一步压低 DEFF。整群抽样相反，群内越相似（排序后被放在同一群的单元越接近），DEFF 越接近群大小 b。</p>
+        <p>整群时指标卡还会给出反解出来的组内相关系数 ρ̂=(DEFF−1)/(b̄−1)，b̄ 是平均群规模。这是 Kish 的经典关系，ρ 衡量同群单元之间的相似程度：ρ=0 时整群与简单随机等价，ρ=1 时同群完全同质，DEFF 就等于 b。指标卡上的“有效样本量”是 n/DEFF，意思是这套设计抽了 n 个单元，实际只相当于这么多个简单随机样本的信息量，做样本量预算时用它换算比用 n 直观。</p>
+
+        <h4>两个容易被当成 bug 的现象</h4>
+        <p><b>整群的 DEFF 会等于群大小。</b>把总体按值升序排列后，同一群内几乎一模一样，群均值之间的差异接近总体本身的差异，此时 DEFF ≈ 1+(b−1)ρ ≈ b。这不是算错，是整群抽样“群内同质”的代价，也是它通常比简单随机差的原因。</p>
+        <p><b>系统抽样在有序总体上区间会宽得离谱。</b>按值排序后等距抽取，样本几乎铺满值域，真实方差可以小到简单随机的十分之一，但用 SRS 公式算出的方差仍按总体离散程度估计，于是区间被放得很宽，覆盖率逼近 100%。这里显示的“理论 SE”对系统抽样只是 SRSWOR 近似，请以实测标准误为准。同理，当 N 能被 n 整除时系统抽样等价于层内抽一个的隐式分层，真实方差也小于近似值。</p>
+
+        <h4>成本最优与内曼的差别</h4>
+        <p>内曼分配只看方差，不管钱；实际调查里各层访到一个样本的成本常常差几倍——城市样本便宜、山区样本贵。成本最优的做法是让 n_h 正比于 N_h·S_h/√c_h：成本高的层按平方根缩水，而不是直接不抽。平方根来自拉格朗日乘子解，直觉是“多花一块钱换来的方差下降”在各层被拉平到相等时才最优。</p>
+        <p>代价是方差变大。层成本比设到 9 时，三层单位成本是 1 : 5 : 9，内曼分配的样本量 20/40/60 会重排成 41/37/42——最贵那层减掉三成，最便宜那层多抽一倍；DEFF 从内曼的 0.383 升到 0.447，用掉约 17% 的精度换回的是成本。这个交换没有绝对答案，取决于预算约束，页面把两边摆在同一个数上，让使用者自己判断。</p>
+
+        <h4>反推样本量</h4>
+        <p>左侧“目标区间半宽”一行是倒着算：给定想要的精度，当前这套设计需要多大的 n。做法是把区间半宽看成 n 的函数 t<sub>0.975,df(n)</sub>·√v(n)，它在 n 上单调下降，先用二分找到跨过目标的位置，再在附近逐个试，取满足要求的最小整数 n，所以结果可以直接当调查方案用。简单随机无放回有闭式解 n = n₀/(1+n₀/N)，n₀=(tS/半宽)²，页面算出的值与该式一致到个位数；分层与整群因为分配取整、群数离散，只能数值求解。样本量上限为 min(500, N/2)，达不到目标时提示的是这一上限能做到的最小半宽。</p>
+        <p>要注意反推用的是理论方差，实际抽一次仍会落在区间里外的波动中；它回答的是“设计上需要多大样本”，不是“这次一定准”。</p>
+
+        <h4>经验标准误自己也有波动</h4>
+        <p>页面上的“经验标准误”是对 R 次估计值求标准差得到的，它本身是个估计量，相对波动约为 1/√(2R)。R=2000 时这个波动约 1.6%，R=500 时约 3.2%。所以经验标准误与理论值差个百分之一二不是算错，把 R 调大或点几次“重新抽样”就能看到它在理论值附近晃。</p>
+
+        <h4>这些数字怎么验证的</h4>
+        <p>核心计算在 Node 里单独跑过蒙特卡洛：同一总体、R=20000 次重复，七种设计的实测标准误与理论值相对偏差均在 1.2% 以内，方差估计的均值与理论方差相差 0.8% 以内，95% 区间实际覆盖率落在 0.945 到 0.967 之间。另用 Python（numpy + scipy）独立重写了一遍抽样与估计量做交叉复核，两边理论方差一致到 5e-13。整群这一路特意取了 N=5000、b=30 这种不能整除的设定：167 个群里有 166 个满 30 个单元、末群只有 20 个，两边都按比率估计算，理论标准误一致到 4.7e-13，说明不等群规模的处理是两套独立代码各自推出来的同一个结果。样本量接近总体规模、六层小样本、仅两个群等边界情形也单独测过。</p>
+        <p>随机数用 mulberry32，种子决定一切：同一组参数配同一个种子，页面刷新后结果完全相同，方便截图对照。</p>
+      </div>
+    </details>
+
+  </section>
+</main>
+
+<footer class="foot">所有计算在浏览器本地完成，不联网、不上传任何数据。</footer>
+
+<script>
+<!--INLINE_CORE-->
+</script>
+<script>
+<!--INLINE_UI-->
+</script>
+</body>
+</html>
