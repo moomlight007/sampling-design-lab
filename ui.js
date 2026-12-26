@@ -1,6 +1,6 @@
-/* ============================================================
+/*
  * 抽样设计实验室 · 界面与绘图
- * ============================================================ */
+ */
 (function () {
   'use strict';
 
@@ -20,7 +20,8 @@
 
   var state = {
     N: 5000, H: 3, d: 3, sv: 0.5, skew: 0, order: 'random', seed: 2024,
-    method: 'srs_wor', n: 120, clusterSize: 20, R: 2000, runSeq: 0, tol: 0.2, costRatio: 3
+    method: 'srs_wor', n: 120, clusterSize: 20, R: 2000, runSeq: 0, tol: 0.2, costRatio: 3,
+    stage: 'design', pilotN: 40, pilotAuto: true, rr: 0.8, batch: 100, merge: true
   };
 
   var pop = null, plan = null, sim = null, th = null;
@@ -30,7 +31,7 @@
   function $(id) { return document.getElementById(id); }
   var cvPop = $('cvPop'), cvDist = $('cvDist'), cvCI = $('cvCI'), cvSE = $('cvSE');
 
-  /* ---------------- 画布基础 ---------------- */
+  /* ---- 画布基础 ---- */
   function setupCanvas(cv) {
     var dpr = window.devicePixelRatio || 1;
     var w = cv.clientWidth || 400;
@@ -63,7 +64,7 @@
     }
   }
 
-  /* ---------------- 图一：总体分布 ---------------- */
+  /* ---- 图一：总体分布 ---- */
   function drawPop() {
     var c = setupCanvas(cvPop);
     var ctx = c.ctx, W = c.w, Hh = c.h;
@@ -146,7 +147,7 @@
     $('popMeta').textContent = 'N = ' + pop.N + ' · σ = ' + pop.sdPop.toFixed(2) + ' · ' + pop.H + ' 层';
   }
 
-  /* ---------------- 图二：估计值的抽样分布 ---------------- */
+  /* ---- 图二：估计值的抽样分布 ---- */
   function drawDist() {
     var c = setupCanvas(cvDist);
     var ctx = c.ctx, W = c.w, Hh = c.h;
@@ -226,7 +227,7 @@
     $('distMeta').textContent = 'R = ' + R + ' · 经验 SE = ' + fmt(sim.empSE, 3);
   }
 
-  /* ---------------- 图三：置信区间覆盖 ---------------- */
+  /* ---- 图三：置信区间覆盖 ---- */
   function drawCI() {
     var c = setupCanvas(cvCI);
     var ctx = c.ctx, W = c.w, Hh = c.h;
@@ -339,7 +340,7 @@
     $('ciMeta').textContent = '覆盖 ' + (sim.coverage * 100).toFixed(1) + '% · 展示前 ' + show + ' 次';
   }
 
-  /* ---------------- 图四：标准误随样本量变化 ---------------- */
+  /* ---- 图四：标准误随样本量变化 ---- */
   function drawSE() {
     var c = setupCanvas(cvSE);
     var ctx = c.ctx, W = c.w, Hh = c.h;
@@ -476,7 +477,7 @@
     $('seMeta').textContent = '每个实测点跑 300 次';
   }
 
-  /* ---------------- 标准误曲线数据（带缓存） ---------------- */
+  /* ---- 标准误曲线数据（带缓存） ---- */
   function getSeCurve() {
     var nMax = Math.min(500, Math.floor(pop.N * 0.5));
     var nMin = 8;
@@ -502,7 +503,7 @@
     return data;
   }
 
-  /* ---------------- 指标卡 ---------------- */
+  /* ---- 指标卡 ---- */
   function renderStats() {
     var cov = sim.coverage;
     var covCls = Math.abs(cov - 0.95) <= 0.02 ? 'good' : (Math.abs(cov - 0.95) <= 0.05 ? '' : 'warn');
@@ -554,7 +555,7 @@
     $('stats').innerHTML = html;
   }
 
-  /* ---------------- 目标精度反推样本量 ---------------- */
+  /* ---- 目标精度反推样本量 ---- */
   function renderTol() {
     var el = $('hintTol');
     var cur = th.se * SL.critValue(pop, plan).t;   /* 当前设计的理论半宽 */
@@ -573,7 +574,7 @@
     el.style.color = r.reachable ? '' : '#c0392b';
   }
 
-  /* ---------------- 提示 ---------------- */
+  /* ---- 提示 ---- */
   function renderNotes() {
     var out = [];
     var isStrat = state.method === 'strat_prop' || state.method === 'strat_neyman' || state.method === 'strat_cost';
@@ -634,7 +635,235 @@
     $('notes').innerHTML = out.map(function (t) { return '<div>' + t + '</div>'; }).join('');
   }
 
-  /* ---------------- 状态约束与标签同步 ---------------- */
+  /* ---- 调查阶段：预调查 → 正式调查 ----
+     预调查只抽一小批，用样本估出面标准差、设计效应和推荐样本量；
+     正式调查按推荐样本量发放，可选把预调查样本并入估计。
+     所有中间量都存在 pilot / rec / formal 三个对象里，渲染只读它们。 */
+  var pilot = null, rec = null, formal = null, lastUnits = null;
+  var pilotCtxKey = '';
+
+  function ctxKey() {
+    return [state.N, state.H, state.d, state.sv, state.skew, state.order, state.seed,
+      state.method, state.clusterSize, state.costRatio].join('|');
+  }
+
+  function runPilot() {
+    var planP = SL.pilotPlan(pop, state.method, state.pilotN, state.clusterSize, state.costRatio);
+    var tr = SL.pilotDraw(pop, planP, (state.seed + 8001 + state.runSeq * 131) >>> 0);
+    var est = SL.pilotEstimate(pop, tr);
+    pilot = { tr: tr, plan: planP, est: est, ctx: ctxKey() };
+    rec = SL.recommendN(pop, state.method, est, state.tol, state.clusterSize, state.costRatio, state.rr);
+    formal = null;
+    lastUnits = { tr: tr, plan: planP, tag: 'pilot' };
+    pilotCtxKey = pilot.ctx;
+    ledgerPush({
+      stage: '预调查', method: state.method, n: tr.nEff, nIssue: rec.nIssue,
+      ybar: tr.ybar, se: Math.sqrt(tr.v), deff: est.deff, cov: '', note: 'pilot ' + tr.nEff
+    });
+  }
+
+  function runFormal() {
+    if (!pilot || pilot.ctx !== ctxKey()) runPilot();
+    var fPlan = SL.makePlan(pop, state.method, rec.nEff, state.clusterSize, state.costRatio);
+    var fSim = SL.simulate(pop, fPlan, state.R, (state.seed + 9109 + state.runSeq * 977) >>> 0);
+    var fOne = SL.pilotDraw(pop, fPlan, (state.seed + 6067 + state.runSeq * 53) >>> 0);
+    var merged = state.merge
+      ? SL.combineTrial({ ybar: pilot.tr.ybar, v: pilot.tr.v, n: pilot.tr.nEff },
+        { ybar: fOne.ybar, v: fOne.v, n: fOne.nEff })
+      : null;
+    formal = { plan: fPlan, sim: fSim, one: fOne, merged: merged };
+    lastUnits = { tr: fOne, plan: fPlan, tag: 'formal' };
+    ledgerPush({
+      stage: '正式调查', method: state.method, n: fOne.nEff, nIssue: rec.nIssue,
+      ybar: merged ? merged.ybar : fOne.ybar,
+      se: Math.sqrt(merged ? merged.v : fOne.v),
+      deff: rec.plan ? SL.theory(pop, fPlan).deff : '', cov: fSim.coverage,
+      note: merged ? '并入预调查 ' + pilot.tr.nEff + ' 个' : '仅正式样本'
+    });
+  }
+
+  /* ŝ 偏小 25% 时需要的样本量：预调查样本小，ŝ 系统性偏小的可能不为零，
+     这一行是给推荐值留的余地，不是另一个"更准"的估计 */
+  function sensitivityN(est) {
+    var e2 = { s: est.s * 1.25 };
+    if (est.sdArr) e2.sdArr = est.sdArr.map(function (v) { return v * 1.25; });
+    if (est.se2 > 0) e2.se2 = est.se2 * 1.5625;   /* 方差按 1.25² 放大 */
+    var pp = SL.planningPop(pop, e2);
+    var sol = SL.solveN(pp, state.method, state.clusterSize, state.tol, state.costRatio);
+    return sol.n;
+  }
+
+  function renderFlow() {
+    var el = $('flow');
+    if (state.stage === 'design') { el.innerHTML = ''; return; }
+    if (!pilot) { el.innerHTML = '<h3>还没有预调查数据</h3><div class="kv">点左边的「抽一次预调查」，或直接点正式调查，会先自动抽一批。</div>'; return; }
+
+    var tr = pilot.tr, est = pilot.est, stale = pilot.ctx !== ctxKey();
+    var halfP = SL.critValue(pop, pilot.plan).t * Math.sqrt(tr.v);
+    var html = '';
+
+    if (stale) {
+      html += '<div class="flag">上面显示的是上一次预调查的结果，参数改过之后已经不作数，请重新抽一次。</div>';
+    }
+
+    html += '<h3>预调查<span>实际抽到 ' + tr.nEff + ' 个单元，单次抽样</span></h3>';
+    html += '<div class="kv">' +
+      '<div>样本均值 <b>' + fmt(tr.ybar, 3) + '</b></div>' +
+      '<div>样本标准差 <b>' + fmt(est.s, 3) + '</b></div>' +
+      '<div>标准误 <b>' + fmt(Math.sqrt(tr.v), 4) + '</b></div>' +
+      '<div>自身半宽 <b>±' + fmt(halfP, 3) + '</b></div>' +
+      '<div>估计 DEFF <b>' + (isFinite(est.deff) ? fmt(est.deff, 3) : '—') + '</b></div>' +
+      '</div>';
+
+    /* 逐层对照：真值列只在这里出现，实际调查中拿不到，用它看预调查估得准不准 */
+    if (est.sdArr && tr.sh) {
+      var rows = '', h;
+      for (h = 0; h < pop.H; h++) {
+        var st = pop.strata[h];
+        rows += '<tr><td>' + (h + 1) + '</td><td>' + st.count + '</td><td>' + tr.nhTaken[h] + '</td>' +
+          '<td>' + fmt(est.sdArr[h], 3) + '</td><td>' + fmt(st.sd, 3) + '</td>' +
+          '<td>' + fmt((est.sdArr[h] / st.sd - 1) * 100, 1) + '%</td></tr>';
+      }
+      html += '<table class="tbl"><tr><th>层</th><th>容量 N_h</th><th>抽中 n_h</th><th>ŝ_h</th><th>真值 S_h</th><th>相对误差</th></tr>' + rows + '</table>';
+      html += '<div class="sub2">真值列只为对照：实际调查里只能看到 ŝ_h，样本量就是按它算的。相对误差能直观看出预调查样本量够不够。</div>';
+    }
+
+    if (rec) {
+      var batches = Math.max(1, Math.ceil(rec.nIssue / state.batch));
+      html += '<h3 style="margin-top:14px">按预调查信息规划正式调查<span>目标半宽 ±' + state.tol.toFixed(2) + '，响应率 ' + (state.rr * 100).toFixed(0) + '%</span></h3>';
+      html += '<div class="kv">' +
+        '<div>有效样本量 <b>' + rec.nEff + '</b></div>' +
+        '<div>需要发放 <b>' + rec.nIssue + '</b></div>' +
+        '<div>按 ' + state.batch + ' 一批 <b>' + batches + ' 批</b></div>' +
+        '<div>预计半宽 <b>±' + fmt(rec.halfAtN, 3) + '</b></div>' +
+        '</div>';
+      if (!rec.reachable) html += '<div class="flag">有效样本量上限 500 时仍达不到 ±' + state.tol.toFixed(2) + '，实际只能做到 ±' + fmt(rec.halfAtN, 3) + '。放宽目标或换更省的设计。</div>';
+      else if (rec.capped) html += '<div class="sub2">样本量下限就已达标（层数少、总体小），推荐值取的是能估出方差的最小样本量。</div>';
+      if (est.sdArr) {
+        var minNh = Math.min.apply(null, pilot.tr.nhTaken);
+        if (minNh < 4) html += '<div class="flag">每层最少的只有 ' + minNh + ' 个样本。用这么少的点估 ŝ_h，中位数只有真值的六成上下（见上表相对误差），DEFF 与推荐样本量都会跟着偏小，这批数只能当起点。</div>';
+      }
+      var nUp = sensitivityN(est);
+      if (isFinite(nUp) && nUp > rec.nEff * 1.001) {
+        html += '<div class="kv"><div>ŝ 若偏小 25%，要 <b>' + nUp + '</b> 个有效样本</div><div>（当前推荐 ' + rec.nEff + '）</div></div>';
+      }
+      html += '<div class="sub2">有效样本量按设计效应折算（复杂设计需要的样本是简单随机的 DEFF 倍），发放量再除以响应率。预调查只抽了几十个单元，DEFF 与 ŝ 本身带误差，正式调查跑完要看实测覆盖率是否还在 95% 附近，不够就加批次。</div>';
+    }
+
+    if (formal) {
+      var o = formal.one, m = formal.merged;
+      var halfO = SL.critValue(pop, formal.plan).t * Math.sqrt(o.v);
+      html += '<h3 style="margin-top:14px">正式调查<span>发放 ' + rec.nIssue + '，有效 ' + o.nEff + '，重复 ' + state.R + ' 次</span></h3>';
+      html += '<div class="kv">' +
+        '<div>正式样本均值 <b>' + fmt(o.ybar, 3) + '</b></div>' +
+        '<div>区间 <b>±' + fmt(halfO, 3) + '</b></div>' +
+        '<div>是否盖住真值 <b>' + (Math.abs(o.ybar - pop.muTrue) <= halfO ? '是' : '否') + '</b></div>' +
+        '<div>重复 ' + state.R + ' 次覆盖率 <b>' + (formal.sim.coverage * 100).toFixed(1) + '%</b></div>' +
+        '</div>';
+      if (m) {
+        var halfM = SL.critValue(pop, formal.plan).t * Math.sqrt(m.v);
+        html += '<div class="kv">' +
+          '<div>并入预调查后均值 <b>' + fmt(m.ybar, 3) + '</b></div>' +
+          '<div>合并区间 <b>±' + fmt(halfM, 3) + '</b></div>' +
+          '<div>合并样本 <b>' + m.n + '</b>（' + m.nA + ' + ' + m.nB + '）</div>' +
+          '</div>';
+      }
+      /* 批次追加：按累计有效样本算半宽，看第几批达标 */
+      var cumN = 0, cumRow = '', k = 0, done = false;
+      var tCrit = SL.critValue(pop, formal.plan).t;
+      while (cumN < rec.nIssue && k < 40) {
+        k += 1;
+        var issue = Math.min(state.batch, rec.nIssue - cumN);
+        cumN += issue;
+        var effN = Math.round(cumN * state.rr);
+        if (effN < 2) continue;
+        var seB = Math.sqrt(SL.theory(pop, SL.makePlan(pop, state.method, Math.max(2, effN), state.clusterSize, state.costRatio)).v);
+        var hB = tCrit * seB;
+        if (hB <= state.tol && !done) done = true;
+        cumRow += '<tr><td>' + k + '</td><td>' + cumN + '</td><td>' + effN + '</td><td>' + fmt(hB, 3) + '</td><td>' + (hB <= state.tol ? '达标' : '继续') + '</td></tr>';
+      }
+      html += '<table class="tbl" style="margin-top:10px"><tr><th>批次</th><th>累计发放</th><th>累计有效</th><th>预计半宽</th><th>状态</th></tr>' + cumRow + '</table>';
+      html += '<div class="sub2">批次表按当前设计的理论方差估，实际执行时每批做完用真实响应率替换 ' + (state.rr * 100).toFixed(0) + '% 再算下一批，这就是事后追加样本的做法。</div>';
+    }
+
+    el.innerHTML = html;
+  }
+
+  /* ---- 运行记录（localStorage） ---- */
+  var LEDGER_KEY = 'sldlab.ledger.v1';
+  var ledgerMem = null;
+
+  function ledgerRead() {
+    if (ledgerMem) return ledgerMem;
+    try {
+      var s = localStorage.getItem(LEDGER_KEY);
+      ledgerMem = s ? JSON.parse(s) : [];
+    } catch (e) { ledgerMem = []; }
+    return ledgerMem || [];
+  }
+
+  function ledgerSave(arr) {
+    ledgerMem = arr;
+    try { localStorage.setItem(LEDGER_KEY, JSON.stringify(arr)); } catch (e) { /* 无痕模式写不进去，留在内存里 */ }
+    renderLedgerLabel();
+  }
+
+  function ledgerPush(r) {
+    var a = ledgerRead().slice();
+    a.push({
+      t: new Date().toLocaleString('zh-CN', { hour12: false }),
+      stage: r.stage, method: r.method, N: state.N, H: state.H, skew: state.skew,
+      d: state.d, sv: state.sv, n: r.n, nIssue: r.nIssue, ybar: r.ybar, se: r.se,
+      deff: r.deff, cov: r.cov, seed: state.seed, note: r.note || ''
+    });
+    if (a.length > 50) a = a.slice(a.length - 50);
+    ledgerSave(a);
+  }
+
+  function renderLedgerLabel() {
+    var n = ledgerRead().length;
+    $('vLedger').textContent = n + ' 条';
+  }
+
+  /* ---- 下载工具 ---- */
+  function download(name, text, mime, withBom) {
+    var blob = new Blob([(withBom === false ? '' : '\ufeff') + text], { type: (mime || 'text/csv') + ';charset=utf-8' });
+    var a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = name;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    setTimeout(function () { URL.revokeObjectURL(a.href); }, 2000);
+  }
+
+  function methodLabel(m) {
+    var map = {
+      srs_wor: '简单随机无放回', srs_wr: '简单随机有放回', strat_prop: '分层比例',
+      strat_neyman: '分层内曼', strat_cost: '分层成本最优', cluster: '整群', sys: '系统'
+    };
+    return map[m] || m;
+  }
+
+  /* 样本清单：单元位置、所属层、群号、观测值、入样概率与权重 */
+  function unitRows(u) {
+    var tr = u.tr, planU = u.plan, rows = [], i;
+    var nEff = Math.max(1, planU.nEff);
+    var wDefault = pop.N / nEff;
+    for (i = 0; i < tr.idx.length; i++) {
+      var pos = tr.idx[i], h = pop.H > 1 ? pop.layer[pos] : 1;
+      var w = wDefault;
+      if (planU.nh) {
+        var hh = h - 1;
+        w = pop.strata[hh].count / Math.max(1, planU.nh[hh]);
+      }
+      rows.push([i + 1, pos + 1, h, Math.floor(pos / pop.clusterSize) + 1,
+        pop.y[pos].toFixed(6), (1 / w).toFixed(8), w.toFixed(4)].join(','));
+    }
+    return rows;
+  }
+
+  /* ---- 状态约束与标签同步 ---- */
   function clampState() {
     state.N = Math.max(200, Math.min(20000, Math.round(state.N / 100) * 100));
     /* 层数上限随 N 走：每层至少 40 个单元，最多 24 层 */
@@ -652,6 +881,21 @@
     var bMax = Math.min(100, Math.floor(state.N / 8));
     if (state.clusterSize > bMax) state.clusterSize = Math.max(2, bMax);
     if (state.clusterSize < 2) state.clusterSize = 2;
+    /* 预调查样本量的可调范围随设计与层数走：整群按群数（3–40），分层至少每层 2 个 */
+    var isCl = state.method === 'cluster';
+    var pMin = isCl ? 3 : Math.max(10, 2 * state.H);
+    var pMax = isCl ? Math.min(40, Math.ceil(state.N / state.clusterSize)) : Math.min(200, Math.floor(state.N * 0.5));
+    state.pilotN = Math.round(Number(state.pilotN) || 40);
+    if (state.pilotN < pMin) state.pilotN = pMin;
+    if (state.pilotN > pMax) state.pilotN = pMax;
+    /* 没手动调过预调查规模时，跟着层数走：每层 4 个是 ŝ_h 勉强能用的下限 */
+    if (state.pilotAuto && state.stage !== 'design' && state.method !== 'cluster') {
+      var need4 = Math.min(4 * state.H, pMax);
+      if (state.pilotN < need4) state.pilotN = need4;
+    }
+    state.rr = Math.max(0.4, Math.min(1, Number(state.rr) || 0.8));
+    state.batch = Math.max(20, Math.min(300, Math.round(state.batch / 10) * 10));
+    state.merge = !!state.merge;
   }
 
   function syncLabels() {
@@ -698,12 +942,37 @@
     $('fsv').value = String(state.sv);
     $('fSkew').value = String(state.skew);
     $('fN').value = String(state.N);
+
+    /* 调查阶段相关的控件 */
+    $('vPilotN').textContent = String(state.pilotN);
+    $('vRr').textContent = (state.rr * 100).toFixed(0) + '%';
+    $('vTol2').textContent = state.tol.toFixed(2);
+    $('vBatch').textContent = String(state.batch);
+    $('fPilotN').value = String(state.pilotN);
+    $('fPilotN').min = String(state.method === 'cluster' ? 3 : Math.max(10, 2 * state.H));
+    $('fPilotN').max = String(state.method === 'cluster'
+      ? Math.min(40, Math.ceil(state.N / state.clusterSize))
+      : Math.min(200, Math.floor(state.N * 0.5)));
+    $('fRr').value = String(Math.round(state.rr * 100));
+    $('fTol2').value = String(state.tol);
+    $('fBatch').value = String(state.batch);
+    $('fMerge').checked = state.merge;
+    $('pilotBox').style.display = state.stage === 'design' ? 'none' : '';
+    $('formalBox').style.display = state.stage === 'formal' ? '' : 'none';
+    $('labPilotN').textContent = state.method === 'cluster' ? '预调查群数' : '预调查样本量';
+    $('hintPilotN').textContent = state.method === 'cluster'
+      ? '按群数计，每群 ' + state.clusterSize + ' 个；少于 5 群时群间方差估不准'
+      : '至少覆盖每层 2 个，否则层内方差估不出来';
+    $('hintStage').textContent = state.stage === 'design'
+      ? '设计阶段只调参数、看重复抽样的分布；预调查抽一小批估离散程度与设计效应；正式调查按推荐样本量发放，并可与预调查样本合并。'
+      : (state.stage === 'pilot'
+        ? '预调查阶段：抽一小批估 ŝ_h 与设计效应，据此反解正式调查要多少有效样本、要发放多少份。'
+        : '正式调查阶段：按推荐样本量发放，可把预调查样本并入估计，并给出分批追加的计划。');
   }
 
-  /* ---------------- 主刷新 ---------------- */
-  function refresh() {
-    clampState();
-
+  /* ---- 主刷新 ---- */
+  /* 总体只在参数变化时重建；预调查、正式调查按钮在 rAF 之前触发，也要先保证 pop 是新参数对应的那一份 */
+  function ensurePop() {
     var key = [state.N, state.H, state.d, state.sv, state.skew, state.order, state.seed, state.clusterSize].join('|');
     if (key !== popKey) {
       pop = SL.buildPopulation({
@@ -711,7 +980,13 @@
         order: state.order, seed: state.seed, clusterSize: state.clusterSize
       });
       popKey = key;
+      seCache = { key: '', data: null };
     }
+  }
+
+  function refresh() {
+    clampState();
+    ensurePop();
 
     plan = SL.makePlan(pop, state.method, state.n, state.clusterSize, state.costRatio);
     th = SL.theory(pop, plan);
@@ -721,6 +996,7 @@
     renderStats();
     renderTol();
     renderNotes();
+    renderFlow();
     drawPop();
     drawDist();
     drawCI();
@@ -737,7 +1013,7 @@
     });
   }
 
-  /* ---------------- 事件绑定 ---------------- */
+  /* ---- 事件绑定 ---- */
   function bindRange(id, key) {
     $(id).addEventListener('input', function () {
       state[key] = Number(this.value);
@@ -791,10 +1067,151 @@
     if (!b) return;
     state.method = b.dataset.v;
     Array.prototype.forEach.call(this.children, function (c) { c.classList.toggle('on', c === b); });
+    /* 换设计时预调查规模跟着变：整群按群数，分层保证每层 4 个 */
+    if (state.method === 'cluster') {
+      if (state.pilotN > 12) state.pilotN = 8;
+      state.pilotAuto = true;
+    } else if (state.pilotAuto && state.pilotN < 4 * state.H) {
+      state.pilotN = Math.min(200, Math.max(10, 4 * state.H));
+    }
     schedule();
   });
 
-  /* ---------------- 导出 CSV ---------------- */
+  /* ---- 调查阶段：交互 ---- */
+  $('segStage').addEventListener('click', function (e) {
+    var b = e.target.closest('button');
+    if (!b) return;
+    state.stage = b.dataset.v;
+    setSeg('segStage', state.stage);
+    /* 进预调查阶段时，若每层还摊不到 4 个样本，先把它抬到 4H：
+       层内样本太少时 ŝ_h 会有 ±50% 上下的波动，推荐样本量失去参考价值 */
+    if (state.stage !== 'design' && state.method !== 'cluster' && state.pilotAuto) {
+      var need = Math.min(4 * state.H, Math.min(200, Math.floor(state.N * 0.5)));
+      if (state.pilotN < need) state.pilotN = Math.max(10, need);
+    }
+    schedule();
+  });
+
+  bindRange('fPilotN', 'pilotN');
+  $('fPilotN').addEventListener('input', function () { state.pilotAuto = false; });
+  bindRange('fTol2', 'tol');
+  bindRange('fBatch', 'batch');
+  $('fRr').addEventListener('input', function () {
+    state.rr = Number(this.value) / 100;
+    schedule();
+  });
+  $('fMerge').addEventListener('change', function () {
+    state.merge = this.checked;
+    schedule();
+  });
+
+  $('btnPilot').addEventListener('click', function () {
+    clampState();
+    ensurePop();
+    state.runSeq += 1;
+    runPilot();
+    refresh();
+    revealFlow();
+  });
+
+  $('btnFormal').addEventListener('click', function () {
+    clampState();
+    ensurePop();
+    state.runSeq += 1;
+    runFormal();
+    refresh();
+    revealFlow();
+  });
+
+  /* 结果卡在指标卡下方，窄屏或左栏滚得较深时点完看不到，主动送到视野里 */
+  function revealFlow() {
+    var el = $('flow');
+    if (!el || !el.innerHTML) return;
+    var r = el.getBoundingClientRect();
+    if (r.top < 0 || r.top > window.innerHeight - 80) {
+      el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }
+  }
+
+  /* ---- 样本清单 / 方案 / 运行记录 ---- */
+  $('btnSample').addEventListener('click', function () {
+    if (!lastUnits) {
+      $('flow').innerHTML = '<h3>还没有抽过样本</h3><div class="kv">先在「预调查」或「正式调查」阶段抽一次，再导出清单。</div>';
+      return;
+    }
+    var tr = lastUnits.tr, pl = lastUnits.plan;
+    var head = [
+      '# 抽样设计实验室 · 样本清单',
+      '# 生成时间,' + new Date().toLocaleString('zh-CN', { hour12: false }),
+      '# 阶段,' + (lastUnits.tag === 'pilot' ? '预调查' : '正式调查'),
+      '# 总体,N=' + pop.N + '; H=' + pop.H + '; d=' + state.d + '; s=' + state.sv + '; 层容量偏斜=' + state.skew + '; 排列=' + (state.order === 'sorted' ? '按值升序' : '随机打乱') + '; 种子=' + state.seed,
+      '# 设计,' + methodLabel(state.method) + '; 设定样本量=' + pl.n + '; 实际入样=' + pl.nEff + '; 群大小=' + pop.clusterSize,
+      '# 说明,入样概率按等概率设计取 n/N；分层按 N_h/n_h，权重为其倒数',
+      '序号,单元位置,所属层,所在群,观测值,入样概率,设计权重'
+    ];
+    download('样本清单_' + (lastUnits.tag === 'pilot' ? '预' : '正') + '调查_' + state.method + '_n' + pl.nEff + '.csv',
+      head.concat(unitRows(lastUnits)).join('\r\n'));
+  });
+
+  $('btnPlan').addEventListener('click', function () {
+    var obj = {
+      app: '抽样设计实验室',
+      generatedAt: new Date().toISOString(),
+      state: {
+        N: state.N, H: state.H, d: state.d, sv: state.sv, skew: state.skew, order: state.order,
+        seed: state.seed, method: state.method, n: state.n, clusterSize: state.clusterSize,
+        costRatio: state.costRatio, tol: state.tol, R: state.R,
+        stage: state.stage, pilotN: state.pilotN, respRate: state.rr, batchSize: state.batch, mergePilot: state.merge
+      },
+      population: {
+        N: pop.N, H: pop.H, muTrue: pop.muTrue, varPop1: pop.varPop1, clusterSize: pop.clusterSize, M: pop.M,
+        strata: pop.strata.map(function (s) { return { count: s.count, mean: s.mean, sd: s.sd }; })
+      },
+      plan: {
+        method: state.method, n: plan.n, nEff: plan.nEff,
+        nh: plan.nh ? Array.from(plan.nh) : null,
+        m: plan.m || null, b: plan.b || null, M: plan.M || null, warn: plan.warn || ''
+      },
+      theory: { se: th.se, v: th.v, vSrs: th.vSrs, deff: th.deff, note: th.note },
+      simulation: { R: sim.R, coverage: sim.coverage, empSE: sim.empSE, bias: sim.bias, meanWidth: sim.meanWidth },
+      pilot: pilot ? {
+        n: pilot.tr.nEff, ybar: pilot.tr.ybar, s: pilot.est.s, deff: pilot.est.deff,
+        sdArr: pilot.est.sdArr || null, nhTaken: pilot.tr.nhTaken || null, m: pilot.plan.m || null
+      } : null,
+      recommend: rec ? {
+        nEff: rec.nEff, nIssue: rec.nIssue, respRate: rec.respRate,
+        halfAtN: rec.halfAtN, reachable: rec.reachable, capped: rec.capped
+      } : null
+    };
+    download('抽样方案_' + state.method + '_n' + plan.nEff + '_seed' + state.seed + '.json',
+      JSON.stringify(obj, null, 2), 'application/json', false);
+  });
+
+  $('btnLedger').addEventListener('click', function () {
+    var a = ledgerRead();
+    if (!a.length) {
+      $('flow').innerHTML = '<h3>运行记录还是空的</h3><div class="kv">每次重抽、预调查、正式调查都会自动记一条。</div>';
+      return;
+    }
+    var head = ['时间,阶段,设计,总体N,层数H,容量偏斜,层间跨度d,层内差异s,样本量,发放量,估计均值,标准误,DEFF,覆盖率,种子,备注'];
+    var rows = a.map(function (r) {
+      return [r.t, r.stage, methodLabel(r.method), r.N, r.H, r.skew, r.d, r.sv, r.n, r.nIssue,
+        isFinite(r.ybar) ? Number(r.ybar).toFixed(4) : '',
+        isFinite(r.se) ? Number(r.se).toFixed(4) : '',
+        isFinite(r.deff) && r.deff !== '' ? Number(r.deff).toFixed(3) : '',
+        isFinite(r.cov) && r.cov !== '' ? Number(r.cov).toFixed(3) : '',
+        r.seed, r.note].join(',');
+    });
+    download('运行记录_' + new Date().toISOString().slice(0, 10) + '.csv', head.concat(rows).join('\r\n'));
+  });
+
+  $('btnLedgerClear').addEventListener('click', function () {
+    if (!ledgerRead().length) return;
+    if (!window.confirm('清空本机保存的 ' + ledgerRead().length + ' 条运行记录？导出过的 CSV 不受影响。')) return;
+    ledgerSave([]);
+  });
+
+  /* ---- 导出 CSV ---- */
   $('btnCsv').addEventListener('click', function () {
     var meta = [
       '# 抽样设计实验室 · 单次运行导出',
@@ -826,7 +1243,7 @@
     setTimeout(function () { URL.revokeObjectURL(a.href); }, 2000);
   });
 
-  /* ---------------- 预设对比 ---------------- */
+  /* ---- 预设对比 ---- */
   var PRESETS = [
     { H: 3, d: 3, sv: 0.5, skew: 0, order: 'random', method: 'strat_prop', n: 120, clusterSize: 20, tol: 0.2 },
     { H: 3, d: 3, sv: 0.5, skew: 0, order: 'sorted', method: 'cluster', n: 120, clusterSize: 20, tol: 0.2 },
@@ -869,7 +1286,7 @@
     applyState(PRESETS[Number(b.dataset.preset)]);
   });
 
-  /* ---------------- 尺寸变化 ---------------- */
+  /* ---- 尺寸变化 ---- */
   var rzTimer = null;
   window.addEventListener('resize', function () {
     clearTimeout(rzTimer);
