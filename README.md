@@ -95,14 +95,14 @@ df = (Σa_h)² / Σ[a_h²/(n_h−1)]，a_h = W_h²(1−n_h/N_h)s_h²/n_h
 
 发放量按响应率的倒数放大：
 
-$$n_{\\text{issue}}=\\left\\lceil n_{\\text{eff}} / r \\right\\rceil$$
+$$n_{\text{issue}}=\left\lceil n_{\text{eff}} / r \right\rceil$$
 
 不是“加 10%”。响应率 80% 时，313 个有效样本要发 392 份，加 10% 只有 345 份，做完只剩 276 个有效样本。
 
 正式调查跑完可以把预调查样本并进来，两次独立抽样按样本量加权：
 
-$$\\bar y_c=\\frac{n_0\\bar y_0+n_1\\bar y_1}{n_0+n_1},\\qquad
-V(\\bar y_c)=\\frac{n_0^2V_0+n_1^2V_1}{(n_0+n_1)^2}$$
+$$\bar y_c=\frac{n_0\bar y_0+n_1\bar y_1}{n_0+n_1},\qquad
+V(\bar y_c)=\frac{n_0^2V_0+n_1^2V_1}{(n_0+n_1)^2}$$
 
 合并只在同一设计、同一分层口径下成立；页面把两个样本量都显示出来，便于回退。批次表按累计发放量估半宽，逐批看何时达标，对应实务里的“事后追加样本”——每批做完用真实响应率替换预估的 r，再算下一批。
 
@@ -163,7 +163,7 @@ python3 gen-verify.py       # 再跑一次把扩展验证结果与第九节核�
 python3 build.py            # template.html + 双引擎 + ui/ 下五段界面脚本按序拼接 → index.html
 ```
 
-界面脚本源码按职责拆在 `ui/` 目录的五个分段文件里（`part1_base_charts.js` 基础状态与画布、`part2_draw_se_panels.js` 分布与标准误曲线及说明、`part3_flow_ledger.js` 预调查/正式调查流程、台账与清单导出、`part4_state_refresh.js` 参数约束与刷新、`part5_events_presets.js` 事件绑定、权重调整对比与预设），`build.py` 按序拼接内联进 `template.html` 生成自包含单文件 `index.html`。最新一轮交互核查修复的 6 处问题与 600 组随机压力测试结果见 `VERIFY.md` 第九节。
+界面脚本源码按职责拆在 `ui/` 目录的五个分段文件里（`part1_base_charts.js` 基础状态与画布、`part2_draw_se_panels.js` 分布与标准误曲线及说明、`part3_flow_ledger.js` 预调查/正式调查流程、台账与清单导出、`part4_state_refresh.js` 参数约束与刷新、`part5_events_presets.js` 事件绑定、权重调整对比与预设），`build.py` 按序拼接内联进 `template.html` 生成自包含单文件 `index.html`。最新一轮交互核查修复的 7 处问题与 1600 组随机压力测试结果见 `VERIFY.md` 第九节。
 
 `survey-engine.js`（`RW`）的对外接口：`enrich`、`normCfg`、`isBaseMode`、`makePlan`、`theory`、`truth`、`oneTrial`、`simulate`、`solveN`、`pilotDraw`、`recommendN`、`compareAdjustments`、`makeBuf`。`enrich(pop, {seed, p0, rr, biasNr, mnar, qBias, bCv})` 在原总体上附加二项指标 `z`、回应倾向 `phi`、辅助组号 `grp` 与倾向权重 `qWeight`。
 
@@ -199,7 +199,7 @@ Python 独立复核部分：5 项总体精确理论量（真实比例 `pTrue`、
 - 合并预调查与正式样本时，区间按合并样本量取 t 分位数，没有对两批样本的自由度分开折算，属保守方向的简化。
 - 响应率是对全部层的统一假设。真实调查里城乡、性别等子总体的响应率不同，单一系数会让低响应子总体的精度不达标，需要分层各设响应率或事后追加。
 - 样本清单里的设计权重是逆概率权重的近似：简单随机与系统抽样取 N/n，分层取 N_h/n_h，整群取 M/m（抽群全查时，单元被抽中的概率就是它所在群被抽中的比例）；有放回抽样的真实入样概率是 1−(1−1/N)^n，清单按 n/N 近似，n 远小于 N 时两者差在万分位。
-- 扩展 PPS 是放回 PPS（Hansen–Hurwitz）加二阶段内无放回抽样：当抽次 m_h 相对层内群总数 M 不可忽略时，放回 PPS 会因「重复抽中同一群」带来一定过覆盖或方差近似偏差，界面通过各层抽次方差与线性化残差估计方差，未引入 PPS 无放回所需的联合入样概率（Sen–Yates–Grundy）。单次抽群方差 vh1 按当前群内抽取数 b 实时精确计算，不缓存死公式。
+- 扩展 PPS 设有总抽次方差下限（`6*H`）与容量上限（单次群内抽取数不超过 `0.4N/H`、总抽次不超过 `0.8N/b`）：下限避免抽次太少方差估不出，上限避免小总体高层数时计划抽中记录数超过总体规模导致参照有限总体修正变负，触及上下限时界面明确提示实际计划抽中数。扩展 PPS 是放回 PPS（Hansen–Hurwitz）加二阶段内无放回抽样：当抽次 m_h 相对层内群总数 M 不可忽略时，放回 PPS 会因「重复抽中同一群」带来一定过覆盖或方差近似偏差，界面通过各层抽次方差与线性化残差估计方差，未引入 PPS 无放回所需的联合入样概率（Sen–Yates–Grundy）。单次抽群方差 vh1 按当前群内抽取数 b 实时精确计算，不缓存死公式。
 - 配额抽样的倾向权重是本工具设定的可解释模拟参数（含辅助组均值与组内离差两部分），用于演示「选择倾向与结果相关时会发生什么」，不是从真实拦访问卷里估计出来的倾向得分模型。
 - 辅助规模组被假定为抽样框已知的外部信息（组人数、交叉格人数、层边际人数均可用于校准）。真实调查中如果辅助变量的总体边际来自不准确的外部台账，校准也会把台账误差带进来，本模拟暂不含台账误差。
 
