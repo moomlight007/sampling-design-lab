@@ -28,7 +28,7 @@ https://jcns5ylp5fxw.doubao.link/app/app_17mqpr6yx8e
 
 - **扩展情境下的预调查 → 正式调查**：开启上述任一扩展后，切到预调查或正式调查阶段即可走完整流程。预调查样本给出逐层抽中数、回应数与回应样本的 `ŝ_h`（比例模式为各层 `p̂_h`），用预调查估计的离散度反推达到目标半宽所需的有效样本量；发放量按回收放大系数折算（无回答模拟开启时用总体真实平均回应率 `meanPhi`，否则用「预期响应率 `rr`」滑块）；正式调查后两批样本按逆方差 `1/v` 合并（因为校准权重已对齐外部人口边际，简单按人数合并并不合适）。下方批次表的「预计半宽」同样按预调查估计的层内离散度推算，与推荐样本量口径一致。
 - **权重调整横向对比面板**：只要开启了无回答模拟或选择了配额抽样，右栏会自动显示「四种权重调整横向对比」表（每种方法各 1000 次模拟、共用同一批随机数种子），列出模拟偏差、区间覆盖率、平均半宽、权重有效样本量 `(Σw)²/Σw²` 与平均回应人数，参数停下后自动刷新。
-- **扩展样本清单导出**：抽过预调查或正式调查后，点「导出样本清单 CSV」可得到 10 列清单：序号、单元位置、所属层、所在群、辅助规模组、连续值 `y`、二项指标 `z`、原设计权重、是否回应、调整后最终权重（未回应行为 0）。还没抽过任何样本时直接点该按钮，会按当前参数即时抽一次并导出。
+- **扩展样本清单导出**：抽过预调查或正式调查后，点「导出样本清单 CSV」可得到 10 列清单：序号、单元位置、所属层、所在群、辅助规模组、连续值 `y`、二项指标 `z`、原设计权重、是否回应、调整后最终权重（未回应行为 0）。还没抽过任何样本、或抽完之后又改了总体/设计参数（如种子、样本量、方法、权重调整）时，点该按钮会先按当前参数即时重抽一次再导出，并在文件头标明「即时抽样」，避免拿旧样本位置对应新参数下的观测值。
 
 ### 两个容易混淆的回应率参数
 
@@ -158,9 +158,12 @@ python3 gen-verify.py       # 汇总成 VERIFY.md
 node verify-survey.js       # 扩展引擎 JS 断言检验 → survey_js_result.json
 node export-survey-for-python.js  # 导出扩展总体与 JS 对比目标 → survey_for_py.json、py_js_nr_targets.json
 python3 verify-survey-py.py # Python 独立重算扩展引擎并与 JS 交叉比对 → survey_py_result.json
-python3 gen-verify.py       # 再跑一次把扩展验证结果写入 VERIFY.md 第七节
-python3 build.py            # template.html + sampling-core.js + survey-engine.js + ui.js → index.html
+python3 verify-regression-ui.py  # 浏览器交互与导出回归测试（需 playwright 与 chromium，先跑 build.py 生成 index.html）
+python3 gen-verify.py       # 再跑一次把扩展验证结果与第九节核查记录写入 VERIFY.md
+python3 build.py            # template.html + 双引擎 + ui/ 下五段界面脚本按序拼接 → index.html
 ```
+
+界面脚本源码按职责拆在 `ui/` 目录的五个分段文件里（`part1_base_charts.js` 基础状态与画布、`part2_draw_se_panels.js` 分布与标准误曲线及说明、`part3_flow_ledger.js` 预调查/正式调查流程、台账与清单导出、`part4_state_refresh.js` 参数约束与刷新、`part5_events_presets.js` 事件绑定、权重调整对比与预设），`build.py` 按序拼接内联进 `template.html` 生成自包含单文件 `index.html`。最新一轮交互核查修复的 6 处问题与 600 组随机压力测试结果见 `VERIFY.md` 第九节。
 
 `survey-engine.js`（`RW`）的对外接口：`enrich`、`normCfg`、`isBaseMode`、`makePlan`、`theory`、`truth`、`oneTrial`、`simulate`、`solveN`、`pilotDraw`、`recommendN`、`compareAdjustments`、`makeBuf`。`enrich(pop, {seed, p0, rr, biasNr, mnar, qBias, bCv})` 在原总体上附加二项指标 `z`、回应倾向 `phi`、辅助组号 `grp` 与倾向权重 `qWeight`。
 
