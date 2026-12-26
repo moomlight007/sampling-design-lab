@@ -81,27 +81,86 @@ var SL = (function () {
     return (lo + hi) / 2;
   }
 
+  /* 0.975 分位数的 df→t 查表，覆盖 1..401。分层抽样每次抽样的 Satterthwaite
+     自由度都是实数且逐次不同，逐次调用 tInv 的二分代价太高；这里预生成表再插值。
+     df>401 时用 t(401)≈1.9659，与极限 1.96 差 0.3%。 */
+  var _tTab = null;
+  function tTable() {
+    if (!_tTab) {
+      _tTab = new Float64Array(402);
+      for (var d = 1; d <= 401; d++) _tTab[d] = tInv(0.975, d);
+    }
+    return _tTab;
+  }
+  function tCrit975(df) {
+    if (!(df >= 1)) df = 1;
+    var tab = tTable();
+    if (df >= 401) return tab[401];
+    var i = Math.floor(df), f = df - i;
+    return tab[i] + (tab[i + 1] - tab[i]) * f;
+  }
+
   /* ---------------- 总体构造 ----------------
    * 总体由 H 个层叠成：层均值在 mu 两侧对称展开，总跨度 = d*sigma；
    * 层内标准差在 sigma 上下浮动，最大变异幅度 = sv*sigma。
    * 这样一套参数能同时造出单峰（d=0）、双峰（H=2, d 大）、多峰（H 大）。
    */
+  /* 层数上限不写死：按总体规模自适应，保证每层至少 40 个单元；
+     上限 24 层——再多层，每层样本会被 2 个的下限吃光，失去演示价值。 */
+  function maxLayers(N) {
+    return Math.max(1, Math.min(24, Math.floor(N / 40)));
+  }
+
+  /* 层容量：skew=0 等容量；skew 越大，层序靠后的层越小（几何衰减）。
+     等容量时比例分配等于等分，看不出 W_h 的作用，偏斜容量才让分层设计活起来。 */
+  function strataSizes(N, H, skew) {
+    var minCell = 40;
+    var sizes = new Int32Array(H);
+    var h;
+    if (H === 1) { sizes[0] = N; return sizes; }
+    var q = 1 - 0.55 * Math.max(0, Math.min(1, skew || 0));
+    var wt = new Float64Array(H), wtSum = 0;
+    for (h = 0; h < H; h++) { wt[h] = Math.pow(q, h); wtSum += wt[h]; }
+    var raw = new Float64Array(H), flSum = 0;
+    for (h = 0; h < H; h++) {
+      raw[h] = N * wt[h] / wtSum;
+      sizes[h] = Math.max(minCell, Math.floor(raw[h]));
+      flSum += sizes[h];
+    }
+    var ord = [];
+    for (h = 0; h < H; h++) ord.push(h);
+    ord.sort(function (a, b) {
+      return (raw[b] - Math.floor(raw[b])) - (raw[a] - Math.floor(raw[a]));
+    });
+    var left = N - flSum, k = 0;
+    while (left > 0) { sizes[ord[k % H]] += 1; left--; k++; }
+    while (left < 0) {
+      ord.sort(function (a, b) { return sizes[b] - sizes[a]; });
+      if (sizes[ord[0]] <= minCell) break;
+      sizes[ord[0]] -= 1; left++;
+    }
+    if (left !== 0) sizes[H - 1] += left;
+    return sizes;
+  }
+
   function buildPopulation(opt) {
     var N = Math.max(20, Math.floor(opt.N || 5000));
-    var H = Math.max(1, Math.min(8, Math.floor(opt.H || 1)));
+    var H = Math.max(1, Math.min(maxLayers(N), Math.floor(opt.H || 1)));
     var d = opt.d == null ? 0 : opt.d;
     var sv = opt.sv == null ? 0 : opt.sv;
+    var skew = Math.max(0, Math.min(1, opt.skew == null ? 0 : opt.skew));
     var sigma = opt.sigma == null ? 1 : opt.sigma;
     var mu0 = opt.mu == null ? 100 : opt.mu;
     var rng = mulberry32(opt.seed >>> 0);
 
     var y0 = new Float64Array(N);
     var layer0 = new Int32Array(N);
-    var base = Math.floor(N / H), rem = N % H, p = 0;
+    var sizes = strataSizes(N, H, skew);
+    var p = 0;
     var i, h;
 
     for (h = 0; h < H; h++) {
-      var Nh = base + (h < rem ? 1 : 0);
+      var Nh = sizes[h];
       var rel = H === 1 ? 0 : (h - (H - 1) / 2) / ((H - 1) / 2); /* -1 .. 1 */
       var mh = mu0 + (d * sigma / 2) * rel;
       var sh = H === 1 ? sigma : sigma * (1 + sv * (2 * h / (H - 1) - 1));
@@ -110,6 +169,11 @@ var SL = (function () {
         y0[p] = mh + sh * gauss(rng);
         p++;
       }
+    }
+    /* 理论上 sizes 之和恒为 N；兜一层，防止极端参数下留下未初始化单元 */
+    if (p !== N) {
+      for (i = p; i < N; i++) { layer0[i] = H - 1; y0[i] = mu0 + sigma * gauss(rng); }
+      sizes[H - 1] += N - p;
     }
 
     /* 排列方式：random 完全打乱 / sorted 按值升序（用于观察系统抽样与整群的差异） */
@@ -188,13 +252,17 @@ var SL = (function () {
       muTrue: muTrue, varPop0: varPop0, varPop1: varPop1, sdPop: Math.sqrt(varPop1),
       clusterSize: b, M: M, cOff: cOff, cSize: cSize, cTot: cTot,
       clusterBbar: bbar, clusterSe2: cSe2,
-      order: opt.order || 'random', param: { d: d, sv: sv, sigma: sigma, mu0: mu0, seed: opt.seed }
+      order: opt.order || 'random', param: { d: d, sv: sv, skew: skew, sigma: sigma, mu0: mu0, seed: opt.seed },
+      maxH: maxLayers(N)
     };
   }
 
-  /* ---------------- 分层样本量分配（按权重的最大余数法，带每层下限 2） ---------------- */
-  function allocateStrata(n, weights, caps) {
+  /* ---------------- 分层样本量分配（按权重的最大余数法，带每层下限） ----------------
+   * minPer 通常为 2（层内方差需要 2 个样本才能估），样本量不足以支撑时降到 1：
+   * 每层至少抽 1 个，估计量才覆盖全部层，否则整体均值会漏掉没抽到的层。 */
+  function allocateStrata(n, weights, caps, minPer) {
     var H = weights.length;
+    var minP = minPer == null ? 2 : Math.max(1, minPer);
     var nh = new Int32Array(H);
     var fixed = new Uint8Array(H);
     var remain = n;
@@ -224,7 +292,7 @@ var SL = (function () {
       var bad = false;
       for (h = 0; h < H; h++) {
         if (fixed[h]) continue;
-        if (nh[h] < 2) { nh[h] = Math.min(2, caps[h]); fixed[h] = 1; remain -= nh[h]; bad = true; }
+        if (nh[h] < minP) { nh[h] = Math.min(minP, caps[h]); fixed[h] = 1; remain -= nh[h]; bad = true; }
         else if (nh[h] > caps[h]) { nh[h] = caps[h]; fixed[h] = 1; remain -= nh[h]; bad = true; }
       }
       if (!bad) break;
@@ -260,11 +328,20 @@ var SL = (function () {
         caps.push(st.count);
       }
       plan.cost = cst;
-      plan.nh = allocateStrata(n, w, caps);
-      var sum = 0;
-      for (h = 0; h < H; h++) sum += plan.nh[h];
+      /* 样本量撑得起就每层 2 个，撑不起降到每层 1 个，先保证每层都有代表 */
+      var minPer = n >= 2 * H ? 2 : 1;
+      plan.minPer = minPer;
+      plan.nh = allocateStrata(n, w, caps, minPer);
+      var sum = 0, zero = 0;
+      for (h = 0; h < H; h++) { sum += plan.nh[h]; if (plan.nh[h] === 0) zero++; }
       plan.nEff = sum;
-      if (sum < n) plan.warn = plan.warn || '样本量过小，无法保证每层至少 2 个样本';
+      if (zero > 0) {
+        plan.warn = plan.warn || '样本量 ' + n + ' 少于层数 ' + H + '，有 ' + zero + ' 层抽不到样本，估计量会漏掉这些层';
+      } else if (minPer === 1) {
+        plan.warn = plan.warn || '每层不足 2 个样本，层内方差改用总体层方差，区间偏保守';
+      } else if (sum < n) {
+        plan.warn = plan.warn || '样本量过小，无法保证每层至少 2 个样本';
+      }
     } else if (method === 'cluster') {
       /* 群结构由总体决定，此处不再自行切群，避免与 buildPopulation 的分群不一致 */
       plan.b = pop.clusterSize;
@@ -348,11 +425,11 @@ var SL = (function () {
 
     /* --- 分层（比例 / 内曼 / 成本最优） --- */
     if (plan.method === 'strat_prop' || plan.method === 'strat_neyman' || plan.method === 'strat_cost') {
-      var H = pop.H, total = 0, vSum = 0;
+      var H = pop.H, total = 0, vSum = 0, dfNum = 0, dfDen = 0;
       for (var h = 0; h < H; h++) {
         var st = pop.strata[h];
         var nh = plan.nh[h];
-        if (nh < 2) continue;
+        if (nh < 1) continue;
         var lp = buf.layerPerm[h], cnt = st.count;
         for (i = 0; i < nh; i++) {
           var jj = i + Math.floor(rng() * (cnt - i));
@@ -361,14 +438,26 @@ var SL = (function () {
         s = 0;
         for (i = 0; i < nh; i++) s += y[st.idx[lp[i]]];
         var lbar = s / nh;
-        var lss = 0;
-        for (i = 0; i < nh; i++) { r = y[st.idx[lp[i]]] - lbar; lss += r * r; }
-        var sh2 = lss / (nh - 1);
+        /* 只有 1 个样本时层内方差估不出来，退回用该层的总体方差，区间偏保守 */
+        var sh2;
+        if (nh >= 2) {
+          var lss = 0;
+          for (i = 0; i < nh; i++) { r = y[st.idx[lp[i]]] - lbar; lss += r * r; }
+          sh2 = lss / (nh - 1);
+        } else {
+          sh2 = st.sd * st.sd;
+        }
         var Wh = cnt / N;
-        vSum += Wh * Wh * (1 - nh / cnt) * sh2 / nh;
+        var a = Wh * Wh * (1 - nh / cnt) * sh2 / nh;   /* 该层对总方差的贡献 */
+        vSum += a;
+        dfNum += a;
+        if (nh >= 2) dfDen += a * a / (nh - 1);        /* Satterthwaite 分母 */
         total += cnt * lbar;
       }
-      return { ybar: total / N, v: vSum, nEff: plan.nEff };
+      /* Satterthwaite 有效自由度：各层样本量悬殊、层数多时，n−H 会高估自由度，
+         区间偏窄；这里按各层方差贡献的变异折算出实际自由度。 */
+      var dfSat = dfDen > 0 ? (dfNum * dfNum) / dfDen : (plan.nEff - H);
+      return { ybar: total / N, v: vSum, df: dfSat, nEff: plan.nEff };
     }
 
     /* --- 整群（群内全查，末群可能小于 b，故用比率估计） --- */
@@ -429,8 +518,10 @@ var SL = (function () {
       means[r] = o.ybar;
       vars[r] = o.v;
       se = Math.sqrt(o.v);
-      l = o.ybar - crit.t * se;
-      u = o.ybar + crit.t * se;
+      /* 分层用本次抽样的 Satterthwaite 自由度，其余设计用方案级自由度 */
+      var tcv = o.df ? tCrit975(o.df) : crit.t;
+      l = o.ybar - tcv * se;
+      u = o.ybar + tcv * se;
       lo[r] = l; hi[r] = u;
       cov[r] = (l <= mu && mu <= u) ? 1 : 0;
       c += cov[r];
@@ -479,7 +570,8 @@ var SL = (function () {
         var v = 0;
         for (var h = 0; h < pop.H; h++) {
           var st = pop.strata[h], nh = plan.nh[h];
-          if (nh < 2) continue;
+          /* 与 oneTrial 保持一致：nh=1 时方差项照样计入（用层总体方差），不漏层 */
+          if (nh < 1) continue;
           var Wh = st.count / N;
           v += Wh * Wh * (1 - nh / st.count) * st.sd * st.sd / nh;
         }
@@ -551,7 +643,10 @@ var SL = (function () {
     gauss: gauss,
     tInv: tInv,
     tCDF: tCDF,
+    tCrit975: tCrit975,
     buildPopulation: buildPopulation,
+    maxLayers: maxLayers,
+    strataSizes: strataSizes,
     strataCost: strataCost,
     makePlan: makePlan,
     oneTrial: oneTrial,
