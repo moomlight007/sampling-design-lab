@@ -430,7 +430,7 @@
 
 <header class="top">
   <h1>抽样设计实验室</h1>
-  <p>调总体结构，换抽样方式，看同一份数据在不同设计下的估计精度如何变化。每个格子里的数都是当场跑出来的：重复抽样若干次，统计估计值的离散程度、区间实际覆盖率与设计效应。层数最多 24 层、各层容量可以不等，样本量撑不住时自动退到每层一个。切到预调查阶段可以用一小批样本估出离散程度，直接换算成正式调查的样本量与发放量，跑完还能把两批样本并起来。</p>
+  <p>调总体结构，换抽样方式，看同一份数据在不同设计下的估计精度如何变化。每个格子里的数都是当场跑出来的：重复抽样若干次，统计估计值的离散程度、区间实际覆盖率与设计效应。层数最多 24 层、各层容量可以不等，样本量撑不住时自动退到每层一个。切到预调查阶段可以用一小批样本估出离散程度，直接换算成正式调查的样本量与发放量，跑完还能把两批样本并起来。左栏下方的「实地情境扩展」进一步覆盖低比例指标区间、群规模不等的二阶段 PPS、非随机无回答与四种权重校准对比、非概率配额抽样，样本清单导出同时给出设计权重与调整后权重。</p>
 </header>
 
 <main class="shell">
@@ -499,6 +499,8 @@
           <button data-v="strat_cost">分层抽样<small>成本最优</small></button>
           <button data-v="cluster">整群抽样<small>抽群全查</small></button>
           <button data-v="sys">系统抽样<small>等距抽取</small></button>
+          <button data-v="pps">二阶段 PPS<small>按规模抽群</small></button>
+          <button data-v="quota">配额抽样<small>非概率·加权</small></button>
         </div>
       </div>
 
@@ -532,6 +534,75 @@
           <button data-v="500">500</button>
           <button data-v="1000">1000</button>
           <button data-v="2000" class="on">2000</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="group">
+      <h2>实地情境扩展</h2>
+      <div class="hint" style="margin-bottom:8px">默认关闭时结果与原七种模型完全一致；打开比例指标、二阶段 PPS、无回答或配额后自动切换到扩展引擎。</div>
+
+      <div class="field">
+        <div class="lab"><span>目标指标</span></div>
+        <div class="seg" id="segTarget">
+          <button data-v="mean" class="on">均值</button>
+          <button data-v="prop">比例</button>
+          <button data-v="total">总量</button>
+        </div>
+      </div>
+
+      <div class="field" id="fld_p0" style="display:none">
+        <div class="lab"><span>总体真实比例 p</span><b id="vP0">0.320</b></div>
+        <input type="range" id="fP0" min="0.004" max="0.5" step="0.002" value="0.32">
+        <div class="hint">二项指标的总体比例，与个体连续值正相关；往左拖看低比例区间的表现</div>
+      </div>
+
+      <div class="field" id="fld_interval" style="display:none">
+        <div class="lab"><span>比例区间算法</span></div>
+        <div class="seg" id="segInterval">
+          <button data-v="wald" class="on">Wald (t)</button>
+          <button data-v="wilson">Wilson</button>
+        </div>
+        <div class="hint">Wilson 采用 Korn–Graubard 有效样本量折算，低比例下比 Wald 稳健</div>
+      </div>
+
+      <div class="field" id="fld_bcv" style="display:none">
+        <div class="lab"><span>群规模变异系数</span><b id="vBCv">0.00</b></div>
+        <input type="range" id="fBCv" min="0" max="0.8" step="0.05" value="0">
+        <div class="hint" id="hintBCv">0 为等群大小；大于 0 时群内户数拉开差距，模拟真实社区或企业规模</div>
+      </div>
+
+      <div class="field" id="fld_qbias" style="display:none">
+        <div class="lab"><span>配额选择倾向强度</span><b id="vQBias">0.45</b></div>
+        <input type="range" id="fQBias" min="-1" max="1" step="0.05" value="0.45">
+        <div class="hint">受访者被抽中的倾向与结果相关（如访问员偏好高配合度人群）；0 时退化为纯随机层内配额</div>
+      </div>
+
+      <div class="field">
+        <div class="lab"><span>模拟回应率（无回答）</span><b id="vLabRr">100%</b></div>
+        <input type="range" id="fLabRr" min="20" max="100" step="5" value="100">
+        <div class="hint">低于 100% 时个体按回应倾向决定是否作答；与下方用于发放量放大的「预期响应率」相互独立</div>
+      </div>
+
+      <div class="field" id="fld_biasnr" style="display:none">
+        <div class="lab"><span>回应倾向差异强度</span><b id="vBiasNr">0.50</b></div>
+        <input type="range" id="fBiasNr" min="0" max="1" step="0.05" value="0.5">
+        <div class="hint">越大则高、低回应组的作答概率差得越开，未调整估计的偏差越大</div>
+      </div>
+
+      <div class="field" id="fld_mnar" style="display:none">
+        <div class="lab"><span>组内不可校准残余 (MNAR)</span><b id="vMnar">0.15</b></div>
+        <input type="range" id="fMnar" min="0" max="1" step="0.05" value="0.15">
+        <div class="hint">0 表示给定辅助规模组后回应与结果独立（MAR），校准可纠偏；调大表示组内仍有不可观测偏差</div>
+      </div>
+
+      <div class="field" id="fld_adj" style="display:none">
+        <div class="lab"><span>无回答权重调整</span></div>
+        <div class="methods" id="segAdj" style="grid-template-columns:1fr 1fr">
+          <button data-v="none" class="on">不调整<small>原设计权重</small></button>
+          <button data-v="resp">权重类别调整<small>对齐样本组构成</small></button>
+          <button data-v="ps">事后分层<small>层×组交叉格校准</small></button>
+          <button data-v="rake">Raking 校准<small>边际比例拟合</small></button>
         </div>
       </div>
     </div>
@@ -585,7 +656,7 @@
       <h2>操作</h2>
       <div class="field"><button class="btn primary" id="btnRun">重新抽样</button></div>
       <div class="field"><button class="btn" id="btnCsv">导出这 R 次抽样结果 CSV</button></div>
-      <div class="field"><button class="btn" id="btnSample">导出最近一次样本清单 CSV</button></div>
+      <div class="field"><button class="btn" id="btnSample">导出样本清单 CSV（含权重）</button></div>
       <div class="field"><button class="btn" id="btnPlan">导出当前方案 JSON</button></div>
       <div class="field">
         <div class="lab"><span>运行记录</span><b id="vLedger">0 条</b></div>
@@ -607,11 +678,13 @@
 
     <div class="flow" id="flow"></div>
 
+    <div class="flow" id="adjBox"></div>
+
     <div class="charts">
       <figure class="card">
         <h3>总体分布<span class="sub" id="popMeta"></span></h3>
         <canvas id="cvPop"></canvas>
-        <div class="cap">各层用不同深浅叠放，橙色竖线是总体真值 μ。抽样设计针对的就是这张图。</div>
+        <div class="cap">各层用不同深浅叠放；均值模式橙色竖线为总体均值 μ，比例模式直接画未发生/发生两根人数柱（高度对应人数）。</div>
       </figure>
 
       <figure class="card">
@@ -623,7 +696,7 @@
       <figure class="card wide">
         <h3>95% 置信区间的实际覆盖<span class="sub" id="ciMeta"></span></h3>
         <canvas id="cvCI"></canvas>
-        <div class="cap">每一条竖线是一次抽样算出的区间，绿色表示把真值 μ 盖住了，红色表示没盖住。底部细条是全程 R 次的累积覆盖率：横轴是抽样次序，纵轴是截至该次为止盖住 μ 的比例，橙色虚线是 95% 水位。它在前几百次抖得厉害，抽到上千次才稳定在 95% 附近——95% 说的是长期频率，不是每一个区间都有 95% 的把握。</div>
+        <div class="cap">每一条竖线是一次抽样算出的区间，绿色表示把真值盖住了，红色表示没盖住。底部细条是全程 R 次的累积覆盖率：横轴是抽样次序，纵轴是截至该次为止盖住真值的比例，橙色虚线是 95% 参考水位。它在前几百次抖得厉害，抽到上千次才稳定在 95% 附近——95% 说的是长期频率，不是每一个区间都有 95% 的把握。</div>
       </figure>
 
       <figure class="card wide tall">
@@ -634,8 +707,9 @@
     </div>
 
     <div class="try">
-      <div class="try-head">试一试这八组<span>点一下直接套用参数，注意看上面八个数字怎么变</span></div>
+      <div class="try-head">试一试：课堂模型与实地场景<span>点一下直接套用参数，前 8 组是基础模型，后 6 组是实地调查常见情境</span></div>
       <div class="try-grid" id="tryGrid">
+        <div style="grid-column:1/-1;font-size:12px;color:#5b6675;font-weight:600;margin-bottom:-4px">课堂模型</div>
         <button data-preset="0">
           <b>分层到底省多少</b>
           <span>三层差异明显时切到分层比例分配，看 DEFF 从 1 掉到 0.4 附近</span>
@@ -667,6 +741,31 @@
         <button data-preset="7">
           <b>层容量悬殊</b>
           <span>容量偏斜拉到 1，首层两千多个单元、末层几十个，比例分配与内曼的差距被拉开</span>
+        </button>
+        <div style="grid-column:1/-1;font-size:12px;color:#5b6675;font-weight:600;margin:8px 0 -4px;padding-top:8px;border-top:1px dashed #dfe4ec">实地情境扩展</div>
+        <button data-preset="8">
+          <b>低比例事件：Wald 失效</b>
+          <span>总体比例仅 0.8%、n=200，Wald 覆盖率大跌，换 Wilson 对比</span>
+        </button>
+        <button data-preset="9">
+          <b>住户调查：二阶段 PPS</b>
+          <span>社区户数差异大（变异系数 0.5），按群规模成比例抽群再抽户</span>
+        </button>
+        <button data-preset="10">
+          <b>电话调查：无回答与校准</b>
+          <span>回应率 65%、回应倾向差异明显，对比 raking 与事后分层纠偏</span>
+        </button>
+        <button data-preset="11">
+          <b>校准治不好的残余偏差</b>
+          <span>组内 MNAR 残余拉到 0.8，看为何知道了边际分布也救不回来</span>
+        </button>
+        <button data-preset="12">
+          <b>商场拦截：非概率配额</b>
+          <span>配额按层分配但访问员有偏好，看事后校准能补多少、剩多少</span>
+        </button>
+        <button data-preset="13">
+          <b>流失率大的随访调查</b>
+          <span>回应率 60%，预调查定样本量后按回应率反推发放量与批次追加</span>
         </button>
       </div>
     </div>
@@ -720,10 +819,24 @@
         <h4>经验标准误自己也有波动</h4>
         <p>页面上的“经验标准误”是对 R 次估计值求标准差得到的，它本身是个估计量，相对波动约为 1/√(2R)。R=2000 时这个波动约 1.6%，R=500 时约 3.2%。所以经验标准误与理论值差个百分之一二不是算错，把 R 调大或点几次“重新抽样”就能看到它在理论值附近晃。</p>
 
+        <h4>实地情境扩展：比例区间、PPS、无回答校准与配额</h4>
+        <p>左侧「实地情境扩展」默认全部关闭（比例目标为均值、模拟回应率 100%、不调整权重、方法为前七种之一），此时所有计算直接调用原来的 SL 引擎，结果与基础版逐位一致。一旦启用扩展选项，或选了二阶段 PPS、配额抽样，就切到扩展引擎 RW（survey-engine.js）。</p>
+        <table class="tbl">
+          <thead><tr><th>扩展项</th><th>做法与公式要点</th><th>适用边界</th></tr></thead>
+          <tbody>
+            <tr><td>比例指标与区间</td><td>二项指标 z 与 y 正相关，真值 p 精确等于设定值。Wald 区间用 p̂ ± t·√v；Wilson 区间先把方差折算成有效样本量 ñ=p̂(1−p̂)/v̂（Korn–Graubard 口径，截断在权重有效样本量以内），再解二次不等式</td><td>np 很小时 Wald 覆盖率明显低于 95%；Wilson 在极稀疏事件下略偏保守但不至于塌缩</td></tr>
+            <tr><td>二阶段放回 PPS</td><td>层内按群规模占比 s_g/N_h 有放回抽 m_h 次群，每次在群内无放回抽 b 个单元。基础权重 w=N_h/(m_h·b)，均值估计取层内加权均值后按 W_h 合成，方差用抽次影响值的聚合（Hájek 线性化）与 Satterthwaite 自由度</td><td>与 Hansen–Hurwitz 放回 PPS 的均值估计一致；每层抽群次数 m_h 太少时（页面保底 6 次）抽次方差本身波动大</td></tr>
+            <tr><td>非随机无回答</td><td>每个体的回应概率 φ 由「辅助规模组组间差异」与「组内成分」共同驱动，平移截断使总体平均回应率精确等于设定值。组内成分中 MNAR 参数控制与 y 相关的部分：MNAR=0 时满足 MAR（给定辅助组后回应与 y 独立）</td><td>未调整偏差服从 Groves/AAPOR 比率公式 [E(yφ)−μE(φ)]/E(φ)；分层固定层权合成已自动消去层间回应率差异那部分偏差</td></tr>
+            <tr><td>四种权重调整</td><td>不调整；权重类别调整 resp（把回应组权重放大到本次抽中样本该组权重和，目标来自样本自身）；事后分层 ps（按层×辅助组交叉格校准到已知格子人数 N_hg）；Raking（IPF 30 轮同时匹配已知层边际与组边际）</td><td>只校准辅助变量能解释的部分。MAR 下校准后基本无偏且有效样本量略降；MNAR 残余大时仍留偏差。方差按校准残差做 GREG 线性化估计</td></tr>
+            <tr><td>非概率配额</td><td>各层配额 n_h 按比例分配，层内用指数竞赛键值法（key=−ln(U)/w，取最小 k 个，Efraimidis–Spirakis 方法）做无放回加权抽取，倾向权重 w∝exp(qBias·倾向分)，倾向分含组间可观测成分与组内成分</td><td>qBias=0 时与分层比例概率抽样等价；qBias&gt;0 时产生非概率选择偏差，事后校准只能减轻、不能根除</td></tr>
+          </tbody>
+        </table>
+        <p>这段扩展参考的做法与概念出处：放回 PPS 的 Hansen–Hurwitz 估计见 Penn State STAT 506 第 9 讲（online.stat.psu.edu/stat506/Lesson09）；比例区间的 Wald/Wilson 比较与有效样本量折算见 R survey 包 svyciprop 文档及 PMC6690503；权重类别调整、事后分层与 raking 的区分、以及 MAR 假设对校准的关键作用见 Survey Practice（surveypractice.org/article/2809）与 AAPOR 调查加权讲义。非概率样本校准的局限见 Public Opinion Quarterly 2017 年专刊文章Mercer, Kreuter, Keeter &amp; Stuart (2017)《Theory and Practice in Nonprobability Surveys: Parallels between Causal Inference and Survey Inference》（doi:10.1093/poq/nfw060）。</p>
+
         <h4>这些数字怎么验证的</h4>
         <p>核心计算在 Node 里单独跑过蒙特卡洛：同一总体、R=20000 次重复，七种设计的实测标准误与理论值相对偏差均在 1.2% 以内，方差估计的均值与理论方差相差 1% 以内，95% 区间实际覆盖率落在 0.945 到 0.967 之间。另用 Python（numpy + scipy）独立重写了一遍抽样与估计量做交叉复核，两边理论方差一致到 5e-13，分层抽样的自由度也各自按 Satterthwaite 算了一遍，两边覆盖率对到 0.003 以内。整群这一路特意取了 N=5000、b=30 这种不能整除的设定：167 个群里有 166 个满 30 个单元、末群只有 20 个，两边都按比率估计算，理论标准误一致到 4.7e-13，说明不等群规模的处理是两套独立代码各自推出来的同一个结果。层数从 6 到 24、层容量偏斜到 1、样本量少于层数等情形也逐项跑过，记录在 VERIFY.md 第四节。</p>
         <p>随机数用 mulberry32，种子决定一切：同一组参数配同一个种子，页面刷新后结果完全相同，方便截图对照。</p>
-        <p>预调查到正式调查的闭环另跑了一组检验：同一总体换 200 个种子各做一次预调查，取推荐样本量的 10%、50%、90% 分位各跑 3000 次正式调查，覆盖率落在 0.946 到 0.956，记录在 VERIFY.md 第六节。分层那一组的 DEFF 估计比真值低两成，原因是 ŝ<sub>h</sub> 偏小，不是公式错，正文里已经写明。</p>
+        <p>预调查到正式调查的闭环另跑了一组检验：同一总体换 200 个种子各做一次预调查，取推荐样本量的 10%、50%、90% 分位各跑 3000 次正式调查，覆盖率落在 0.946 到 0.956，记录在 VERIFY.md 第六节。分层那一组的 DEFF 估计比真值低两成，原因是 ŝ<sub>h</sub> 偏小，不是公式错，正文里已经写明。实地扩展引擎另外由 verify-survey.js（含回归断言）与 verify-survey-py.py（numpy/scipy 独立重写权重调整、IPF 与 GREG 残差方差）做双语言复核，结果见 VERIFY.md 第七节。</p>
       </div>
     </details>
 
