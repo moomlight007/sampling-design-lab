@@ -381,8 +381,11 @@ var RW = (function () {
         W.push(spop.strata[h].count);
         capM.push(Math.max(2, Math.min(200, spop.hGroups[h].length * 3)));
       }
-      plan.b = Math.max(2, cfg.clusterSize || spop.clusterSize);
-      var totalM = Math.max(6 * H, Math.round(n / plan.b));
+      /* 单次群内抽取数不超过平均层容量的一半（保证抽次总量上限可达 2*H）；
+         总抽次上限取 floor(0.8*N / plan.b)，保证计划抽中记录总数不超过 0.8N，有限总体参照方差始终为正 */
+      plan.b = Math.min(Math.max(2, cfg.clusterSize || spop.clusterSize), Math.max(2, Math.floor(0.4 * N / H)));
+      var maxTotalM = Math.floor(0.8 * N / plan.b);
+      var totalM = Math.min(Math.max(6 * H, Math.round(n / plan.b)), Math.max(2 * H, maxTotalM));
       var mh = allocate(totalM, W, capM, Math.min(2, totalM >= 2 * H ? 2 : 1));
       plan.mh = mh;
       var nDraw = 0;
@@ -390,6 +393,7 @@ var RW = (function () {
       plan.nEff = nDraw;
       plan.m = 0; for (var hm = 0; hm < H; hm++) plan.m += mh[hm];
       if (nDraw > n) plan.warn = '二阶段 PPS 为保证层内抽次方差可估设有抽次下限：目标样本量 ' + n + ' 低于下限，实际计划抽中约 ' + nDraw + ' 个单元';
+      else if (nDraw < n) plan.warn = '二阶段 PPS 受总体容量与层内抽次上限约束：目标样本量 ' + n + ' 超出当前方案上限，实际计划抽中约 ' + nDraw + ' 个单元';
     } else if (cfg.method === 'sys') {
       plan.step = N / n;
     }
@@ -472,6 +476,7 @@ var RW = (function () {
       var dfN = 0, dfD = 0, minM = 1e9;
       for (h = 0; h < H; h++) {
         var mH = plan.mh[h], NhP = spop.strata[h].count, Wh2 = NhP / N;
+        if (mH < 1) continue;
         var muHP = isP ? spop.zStrata[h].mean : spop.strata[h].mean, vh1 = 0;
         var hlP = spop.hGroups[h];
         for (var gp = 0; gp < hlP.length; gp++) {
@@ -883,6 +888,7 @@ var RW = (function () {
       var drS = buf.drSumS;
       for (h = 0; h < H; h++) {
         var Wh2 = spop.strata[h].count / N, mh2 = plan.mh[h], Wlh = 0, Alh = 0;
+        if (mh2 < 2) continue;
         for (j = 0; j < mh2; j++) drS[j] = 0;
         for (i = 0; i < nR; i++) {
           if (layerR[i] !== h) continue;
