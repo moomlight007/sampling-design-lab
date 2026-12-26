@@ -1,7 +1,7 @@
 /* 预调查 → 正式调查 闭环检验
- * 做法：同一份总体，用 200 个不同种子各做一次预调查，得到 200 个“推荐有效样本量”；
+ * 做法：同一份总体，用 200 个不同种子各做一次预调查，得到 200 个\"推荐有效样本量\"；
  * 取分位数上的三个规模各做 3000 次正式调查，看覆盖率是否仍在 95% 附近。
- * 结果写入 pilot_result.json，由 gen-verify.py 排进 VERIFY.md 第七节。 */
+ * 结果写入 pilot_result.json，由 gen-verify.py 排进 VERIFY.md 第六节。 */
 var SL = require('./sampling-core.js');
 var fs = require('fs');
 
