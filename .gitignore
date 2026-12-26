@@ -1,0 +1,8 @@
+__pycache__/
+*.pyc
+.DS_Store
+node_modules/
+*.zip
+index.html
+抽样设计实验室.html
+shot-*.png
