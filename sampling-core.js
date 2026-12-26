@@ -1,11 +1,11 @@
-/* ============================================================
+/*
  * 抽样设计实验室 · 核心计算引擎
  * 与 UI 解耦，可在 node 中单独验证；验证通过后内联进 HTML。
- * ============================================================ */
+ */
 var SL = (function () {
   'use strict';
 
-  /* ---------------- 随机数：mulberry32，可设种子可复现 ---------------- */
+  /* ---- 随机数：mulberry32，可设种子可复现 ---- */
   function mulberry32(seed) {
     var a = seed >>> 0;
     return function () {
@@ -25,7 +25,7 @@ var SL = (function () {
     return Math.sqrt(-2 * Math.log(u1)) * Math.cos(2 * Math.PI * u2);
   }
 
-  /* ---------------- t 分布分位数（小样本 CI 必须用它，正态 1.96 会低估） ---------------- */
+  /* ---- t 分布分位数（小样本 CI 必须用它，正态 1.96 会低估） ---- */
   function lgamma(z) {
     var g = [76.18009172947146, -86.50532032941677, 24.01409824083091,
       -1.231739572450155, 0.1208650973866179e-2, -0.5395239384953e-5];
@@ -100,7 +100,7 @@ var SL = (function () {
     return tab[i] + (tab[i + 1] - tab[i]) * f;
   }
 
-  /* ---------------- 总体构造 ----------------
+  /* ---- 总体构造 ----
    * 总体由 H 个层叠成：层均值在 mu 两侧对称展开，总跨度 = d*sigma；
    * 层内标准差在 sigma 上下浮动，最大变异幅度 = sv*sigma。
    * 这样一套参数能同时造出单峰（d=0）、双峰（H=2, d 大）、多峰（H 大）。
@@ -257,7 +257,7 @@ var SL = (function () {
     };
   }
 
-  /* ---------------- 分层样本量分配（按权重的最大余数法，带每层下限） ----------------
+  /* ---- 分层样本量分配（按权重的最大余数法，带每层下限） ----
    * minPer 通常为 2（层内方差需要 2 个样本才能估），样本量不足以支撑时降到 1：
    * 每层至少抽 1 个，估计量才覆盖全部层，否则整体均值会漏掉没抽到的层。 */
   function allocateStrata(n, weights, caps, minPer) {
@@ -301,7 +301,7 @@ var SL = (function () {
     return nh;
   }
 
-  /* ---------------- 层成本：第 0 层最便宜，末层最贵，按 costRatio 线性铺开 ---------------- */
+  /* ---- 层成本：第 0 层最便宜，末层最贵，按 costRatio 线性铺开 ---- */
   function strataCost(H, costRatio) {
     var c = new Float64Array(H);
     var r = Math.max(1, costRatio || 1);
@@ -309,7 +309,7 @@ var SL = (function () {
     return c;
   }
 
-  /* ---------------- 抽样方案 ---------------- */
+  /* ---- 抽样方案 ---- */
   function makePlan(pop, method, n, clusterSize, costRatio) {
     var N = pop.N;
     n = Math.max(2, Math.min(Math.floor(n), N));
@@ -357,7 +357,7 @@ var SL = (function () {
     return plan;
   }
 
-  /* ---------------- 复用缓冲区，避免每次抽样分配内存 ---------------- */
+  /* ---- 复用缓冲区，避免每次抽样分配内存 ---- */
   function makeBuf(pop, plan) {
     var N = pop.N, i;
     var buf = {
@@ -380,11 +380,13 @@ var SL = (function () {
     return buf;
   }
 
-  /* ---------------- 单次抽样：返回均值估计、方差估计、实际样本量 ---------------- */
-  function oneTrial(pop, plan, rng, buf) {
+  /* ---- 单次抽样：返回均值估计、方差估计、实际样本量 ----
+   * wantDetail 为真时额外返回被抽中单元的位置（idx）、样本方差与逐层统计量，
+   * 供预调查与样本清单导出使用；模拟循环不传该参数，避免每次重复分配数组。 */
+  function oneTrial(pop, plan, rng, buf, wantDetail) {
     var N = pop.N, y = pop.y, i, r, s;
 
-    /* --- 简单随机（无放回）；系统抽样共用 srs_wor 的方差近似 --- */
+    /* ---- 简单随机（无放回）；系统抽样共用 srs_wor 的方差近似 ---- */
     if (plan.method === 'srs_wor' || plan.method === 'sys') {
       var n = plan.n, perm = buf.perm;
       var ss = 0, ybar;
@@ -408,10 +410,16 @@ var SL = (function () {
         for (i = 0; i < n; i++) { r = y[sp[i]] - ybar; ss += r * r; }
       }
       var v = (1 - n / N) * (ss / (n - 1)) / n;
-      return { ybar: ybar, v: v, nEff: n };
+      var outSrs = { ybar: ybar, v: v, nEff: n };
+      if (wantDetail) {
+        var srcSrs = plan.method === 'srs_wor' ? perm : buf.samp;
+        outSrs.idx = Int32Array.from(srcSrs.subarray(0, n));
+        outSrs.s = Math.sqrt(Math.max(0, ss / (n - 1)));
+      }
+      return outSrs;
     }
 
-    /* --- 简单随机（有放回） --- */
+    /* ---- 简单随机（有放回） ---- */
     if (plan.method === 'srs_wr') {
       var nn = plan.n, sp = buf.samp;
       for (i = 0; i < nn; i++) sp[i] = Math.floor(rng() * N);
@@ -420,16 +428,25 @@ var SL = (function () {
       var yb = s / nn;
       var s2 = 0;
       for (i = 0; i < nn; i++) { r = y[sp[i]] - yb; s2 += r * r; }
-      return { ybar: yb, v: (s2 / (nn - 1)) / nn, nEff: nn };
+      var outWr = { ybar: yb, v: (s2 / (nn - 1)) / nn, nEff: nn };
+      if (wantDetail) {
+        outWr.idx = Int32Array.from(sp.subarray(0, nn));
+        outWr.s = Math.sqrt(Math.max(0, s2 / (nn - 1)));
+      }
+      return outWr;
     }
 
-    /* --- 分层（比例 / 内曼 / 成本最优） --- */
+    /* ---- 分层（比例 / 内曼 / 成本最优） ---- */
     if (plan.method === 'strat_prop' || plan.method === 'strat_neyman' || plan.method === 'strat_cost') {
       var H = pop.H, total = 0, vSum = 0, dfNum = 0, dfDen = 0;
+      var dIdx = wantDetail ? [] : null, dSh = wantDetail ? [] : null, dNh = wantDetail ? [] : null;
       for (var h = 0; h < H; h++) {
         var st = pop.strata[h];
         var nh = plan.nh[h];
-        if (nh < 1) continue;
+        if (nh < 1) {
+          if (wantDetail) { dSh.push(st.sd); dNh.push(0); }
+          continue;
+        }
         var lp = buf.layerPerm[h], cnt = st.count;
         for (i = 0; i < nh; i++) {
           var jj = i + Math.floor(rng() * (cnt - i));
@@ -453,14 +470,25 @@ var SL = (function () {
         dfNum += a;
         if (nh >= 2) dfDen += a * a / (nh - 1);        /* Satterthwaite 分母 */
         total += cnt * lbar;
+        if (wantDetail) {
+          for (i = 0; i < nh; i++) dIdx.push(st.idx[lp[i]]);
+          dSh.push(Math.sqrt(sh2));
+          dNh.push(nh);
+        }
       }
       /* Satterthwaite 有效自由度：各层样本量悬殊、层数多时，n−H 会高估自由度，
          区间偏窄；这里按各层方差贡献的变异折算出实际自由度。 */
       var dfSat = dfDen > 0 ? (dfNum * dfNum) / dfDen : (plan.nEff - H);
-      return { ybar: total / N, v: vSum, df: dfSat, nEff: plan.nEff };
+      var outSt = { ybar: total / N, v: vSum, df: dfSat, nEff: plan.nEff };
+      if (wantDetail) {
+        outSt.idx = Int32Array.from(dIdx);
+        outSt.sh = dSh;                 /* 逐层样本标准差，预调查的核心产出 */
+        outSt.nhTaken = dNh;
+      }
+      return outSt;
     }
 
-    /* --- 整群（群内全查，末群可能小于 b，故用比率估计） --- */
+    /* ---- 整群（群内全查，末群可能小于 b，故用比率估计） ---- */
     if (plan.method === 'cluster') {
       var m = plan.m, M = plan.M;
       var cp = buf.clusterPerm;
@@ -487,13 +515,26 @@ var SL = (function () {
         se2 += e * e;
       }
       se2 = se2 / (m - 1);
-      return { ybar: yc, v: (1 - m / M) * se2 / (m * bbar * bbar), nEff: sumB };
+      var outCl = { ybar: yc, v: (1 - m / M) * se2 / (m * bbar * bbar), nEff: sumB };
+      if (wantDetail) {
+        var idxCl = [], resid = [];
+        var cOffV = pop.cOff;
+        for (i = 0; i < m; i++) {
+          var ci = cp[i];
+          for (var k = cOffV[ci]; k < cOffV[ci] + cSize[ci]; k++) idxCl.push(k);
+          resid.push(cTot[ci] - yc * cSize[ci]);
+        }
+        outCl.idx = Int32Array.from(idxCl);
+        outCl.se2 = se2;                /* 群间残差方差，整群预调查规划样本量要用 */
+        outCl.resid = resid;
+      }
+      return outCl;
     }
 
     throw new Error('unknown method: ' + plan.method);
   }
 
-  /* ---------------- 置信区间用哪个 t 分位数（自由度随设计不同） ---------------- */
+  /* ---- 置信区间用哪个 t 分位数（自由度随设计不同） ---- */
   function critValue(pop, plan) {
     var df;
     if (plan.method === 'cluster') df = plan.m - 1;
@@ -503,7 +544,7 @@ var SL = (function () {
     return { t: tInv(0.975, df), df: df };
   }
 
-  /* ---------------- 重复抽样 R 次 ---------------- */
+  /* ---- 重复抽样 R 次 ---- */
   function simulate(pop, plan, R, seed) {
     var rng = mulberry32(seed >>> 0);
     var buf = makeBuf(pop, plan);
@@ -551,7 +592,7 @@ var SL = (function () {
     };
   }
 
-  /* ---------------- 各设计的理论方差（对照用） ---------------- */
+  /* ---- 各设计的理论方差（对照用） ---- */
   function theory(pop, plan) {
     var N = pop.N, nE = plan.nEff;
     var vSrs = (1 - nE / N) * pop.varPop1 / nE;
@@ -594,7 +635,7 @@ var SL = (function () {
     return out;
   }
 
-  /* ---------------- 给定目标半宽反解样本量 ----------------
+  /* ---- 给定目标半宽反解样本量 ----
      思路：区间半宽 = t_{0.975,df(n)} · SE(n)，随 n 单调下降（分层取整会带来阶梯），
      先在此区间二分，再在邻域内线性细扫，取满足精度要求的最小可行 n。 */
   function halfWidthAt(pop, method, n, clusterSize, costRatio) {
@@ -627,7 +668,7 @@ var SL = (function () {
     return { n: best, half: bestHalf, reachable: true, capped: false };
   }
 
-  /* ---------------- 标准误随样本量的曲线（经验值） ---------------- */
+  /* ---- 标准误随样本量的曲线（经验值） ---- */
   function seCurve(pop, method, nList, clusterSize, reps, seed, costRatio) {
     var out = [];
     for (var i = 0; i < nList.length; i++) {
@@ -636,6 +677,108 @@ var SL = (function () {
       out.push({ n: nList[i], nEff: plan.nEff, se: sim.empSE, plan: plan });
     }
     return out;
+  }
+
+  /* ---- 预调查（pilot）到正式调查 ----
+     正式调查的样本量要用预调查估出来的离散程度，而不是总体的真值 S_h。
+     planningPop 复制一份总体，把层内标准差、总体方差或群间残差方差换成样本估计，
+     其余函数（makePlan / theory / solveN）照原样跑，算出来的就是"按 pilot 信息做的规划"。 */
+  function planningPop(pop, est) {
+    var o = {}, k;
+    for (k in pop) if (Object.prototype.hasOwnProperty.call(pop, k)) o[k] = pop[k];
+    est = est || {};
+    if (est.sdArr) {
+      o.strata = pop.strata.map(function (st, h) {
+        var sd = est.sdArr[h];
+        if (!(sd > 0)) sd = st.sd;
+        return { h: st.h, count: st.count, sum: st.sum, mean: st.mean, sd: sd, idx: st.idx };
+      });
+    }
+    if (est.s > 0) {
+      o.varPop1 = est.s * est.s;
+      o.varPop0 = est.s * est.s * (pop.N - 1) / pop.N;
+      o.sdPop = est.s;
+    }
+    if (est.se2 > 0) o.clusterSe2 = est.se2;
+    return o;
+  }
+
+  /* 从一次带明细的抽样结果里整理出规划用的估计量。
+     分层时逐层用 ŝ_h；某层样本不足 2 个就借全样本 s（不拿总体真值兜底，
+     否则预调查会"作弊"，规划出的样本量偏乐观）。 */
+  function pilotEstimate(pop, trial) {
+    var idx = trial.idx || [], i, ys = [];
+    for (i = 0; i < idx.length; i++) ys.push(pop.y[idx[i]]);
+    var n = ys.length, sum = 0;
+    for (i = 0; i < n; i++) sum += ys[i];
+    var ybar = n ? sum / n : NaN, ss = 0;
+    for (i = 0; i < n; i++) ss += (ys[i] - ybar) * (ys[i] - ybar);
+    var s = n > 1 ? Math.sqrt(ss / (n - 1)) : NaN;
+    var est = { s: s, nPilot: n, ybarPilot: ybar, sePilot: Math.sqrt(trial.v) };
+    if (trial.sh) {
+      est.sdArr = trial.sh.map(function (v, h) {
+        return trial.nhTaken[h] >= 2 ? v : s;
+      });
+    }
+    if (trial.se2 > 0) est.se2 = trial.se2;
+    /* 用 pilot 的离散程度重算一次设计效应：这是能带进正式调查的 DEFF 估计，
+       与页面上用总体真值算的 DEFF 不是一回事，数值会有出入。 */
+    if (trial.__plan) {
+      est.deff = theory(planningPop(pop, est), trial.__plan).deff;
+    }
+    return est;
+  }
+
+  /* 预调查的抽样方案：分层/简单随机按元素数，整群按群数（预调查看"抽几个群"更直观，
+     群的大小由总体结构决定，不在这里改） */
+  function pilotPlan(pop, method, nPilot, clusterSize, costRatio) {
+    if (method === 'cluster') {
+      var m = Math.max(2, Math.min(pop.M, Math.round(nPilot)));
+      return {
+        method: 'cluster', n: m * pop.clusterSize, nEff: Math.round(m * pop.clusterBbar),
+        m: m, b: pop.clusterSize, M: pop.M, warn: m < 5 ? '群数少于 5，群间方差估不稳，建议 5 个以上' : ''
+      };
+    }
+    return makePlan(pop, method, nPilot, clusterSize, costRatio);
+  }
+
+  /* 预调查抽一次（带明细：抽中单元、逐层样本标准差、群间残差方差） */
+  function pilotDraw(pop, plan, seed) {
+    var rng = mulberry32((seed >>> 0) || 1);
+    var buf = makeBuf(pop, plan);
+    var tr = oneTrial(pop, plan, rng, buf, true);
+    tr.__plan = plan;
+    tr.plan = plan;
+    return tr;
+  }
+
+  /* 按预调查信息反推正式调查的样本量：
+     nEff 是达到目标半宽所需的"有效样本量"，nIssue 是把无回答折进去之后的发放量。
+     无回答按响应率的倒数放大，不是加一个固定百分比（加 10% 在响应率 60% 时远远不够）。 */
+  function recommendN(pop, method, est, targetHalf, clusterSize, costRatio, respRate) {
+    var pp = planningPop(pop, est);
+    var sol = solveN(pp, method, clusterSize, targetHalf, costRatio);
+    var rr = (respRate > 0 && respRate <= 1) ? respRate : 1;
+    var nIssue = Math.ceil(sol.n / rr);
+    var nEffIssue = Math.round(nIssue * rr);
+    return {
+      nEff: sol.n, nIssue: nIssue, nEffIssue: nEffIssue,
+      halfAtN: sol.half, reachable: sol.reachable, capped: sol.capped,
+      respRate: rr, plan: makePlan(pop, method, sol.n, clusterSize, costRatio),
+      used: { sdArr: !!est.sdArr, s: est.s > 0, se2: est.se2 > 0 }
+    };
+  }
+
+  /* 预调查样本与正式调查样本合并（两次独立抽样，按样本量加权） */
+  function combineTrial(a, b) {
+    var na = a.n, nb = b.n, nt = na + nb;
+    if (!(na > 0) || !(nb > 0)) return null;
+    return {
+      ybar: (na * a.ybar + nb * b.ybar) / nt,
+      /* 加权和的方差：Var(ŵ_a·ȳ_a + ŵ_b·ȳ_b) = ŵ_a²V_a + ŵ_b²V_b */
+      v: (na * na * a.v + nb * nb * b.v) / (nt * nt),
+      n: nt, nA: na, nB: nb
+    };
   }
 
   return {
@@ -654,7 +797,13 @@ var SL = (function () {
     theory: theory,
     critValue: critValue,
     solveN: solveN,
-    seCurve: seCurve
+    seCurve: seCurve,
+    planningPop: planningPop,
+    pilotPlan: pilotPlan,
+    pilotEstimate: pilotEstimate,
+    pilotDraw: pilotDraw,
+    recommendN: recommendN,
+    combineTrial: combineTrial
   };
 })();
 
