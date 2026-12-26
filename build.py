@@ -10,7 +10,7 @@ def read(name):
 
 
 tpl = read('template.html')
-core = read('sampling-core.js')
+core = read('sampling-core.js') + '\n;\n' + read('survey-engine.js')
 ui = read('ui.js')
 
 for blob_name, blob in (('core', core), ('ui', ui)):
@@ -23,4 +23,4 @@ out = os.path.join(base, 'index.html')
 with open(out, 'w', encoding='utf-8') as f:
     f.write(html)
 
-print(f'已生成 index.html  {len(html) / 1024:.1f} KB')
+print(f'已生成 index.html  {len(html) / 1024:.1f} KB（含 SL 与 RW 双引擎）')

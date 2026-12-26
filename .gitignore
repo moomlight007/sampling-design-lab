@@ -6,3 +6,13 @@ node_modules/
 index.html
 抽样设计实验室.html
 shot-*.png
+# 验证脚本运行产生的中间/结果 JSON（zip 包内附离线结果快照，仓库内由脚本生成）
+js_result.json
+edge_result.json
+pilot_result.json
+py_result.json
+pop_for_py.json
+survey_js_result.json
+survey_for_py.json
+py_js_nr_targets.json
+survey_py_result.json
