@@ -55,7 +55,8 @@
     $('vb').textContent = String(state.clusterSize);
     $('vTol').textContent = fmtHalf(state.tol);
 
-    $('hintN').textContent = '抽样比 n/N = ' + (state.n / state.N * 100).toFixed(1) + '%';
+    $('hintN').textContent = '抽样比 n/N = ' + (state.n / state.N * 100).toFixed(1) + '%' +
+      (state.method === 'pps' && plan && plan.nEff !== state.n ? '；PPS 含层抽次下限，实际计划抽中约 ' + plan.nEff + ' 单元' : '');
     var M = Math.ceil(state.N / state.clusterSize);
     var lastSize = state.N - (M - 1) * state.clusterSize;
     $('hintB').textContent = lastSize === state.clusterSize
@@ -137,10 +138,10 @@
     $('fMerge').checked = state.merge;
     $('pilotBox').style.display = state.stage === 'design' ? 'none' : '';
     $('formalBox').style.display = state.stage === 'formal' ? '' : 'none';
-    $('labPilotN').textContent = state.method === 'cluster' ? '预调查群数' : '预调查样本量';
+    $('labPilotN').textContent = state.method === 'cluster' ? '预调查群数' : (state.method === 'pps' ? '预调查目标样本量' : '预调查样本量');
     $('hintPilotN').textContent = state.method === 'cluster'
       ? '按群数计，每群 ' + state.clusterSize + ' 个；少于 5 群时群间方差估不准'
-      : '至少覆盖每层 2 个，否则层内方差估不出来';
+      : (state.method === 'pps' ? '按目标抽中单元数计；受每层抽次方差下限保护，实际抽中数见结果区' : '至少覆盖每层 2 个，否则层内方差估不出来');
     $('hintStage').textContent = state.stage === 'design'
       ? '设计阶段只调参数、看重复抽样的分布；预调查抽一小批估离散程度与设计效应；正式调查按推荐样本量发放，并可与预调查样本合并。'
       : (state.stage === 'pilot'
@@ -200,3 +201,4 @@
   }
 
   /* ---- 事件绑定 ---- */
+

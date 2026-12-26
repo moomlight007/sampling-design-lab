@@ -2,13 +2,43 @@
      正式调查按推荐样本量发放，可选把预调查样本并入估计。
      所有中间量都存在 pilot / rec / formal 三个对象里，渲染只读它们。 */
   var pilot = null, rec = null, formal = null, lastUnits = null;
-  var pilotCtxKey = '';
+  var pilotCtxKey = '', recCtx = '';
 
   function ctxKey() {
     return [state.N, state.H, state.d, state.sv, state.skew, state.order, state.seed,
       state.method, state.clusterSize, state.costRatio,
       isExt() ? ('X|' + state.target + '|' + state.interval + '|' + state.p0 + '|' + state.labRr + '|' +
         state.biasNr + '|' + state.mnar + '|' + state.adj + '|' + state.bCv + '|' + state.qBias) : ''].join('|');
+  }
+
+  /* 样本清单对应的设计条件：总体对象、方法、设定样本量、群大小、成本比、权重调整或回应参数任一改变，
+     旧清单就不再代表当前方案，导出前必须重抽，不能拿旧位置索引去新总体里取值。 */
+  function sampleCtxKey() {
+    return [state.method, state.n, state.clusterSize, state.costRatio, state.target,
+      state.labRr, state.adj, isExt() ? 'X' : 'B'].join('|');
+  }
+
+  /* 推荐样本量只依赖预调查的离散度估计 est 与目标半宽 tol / 发放回应率，不依赖 tol 重抽预调查。
+     用户只拖 tol 或响应率滑块时，用同一份 pilot.est 原地重算 rec，避免界面写着新半宽却按旧样本量发放。 */
+  function recCtxKey() {
+    var rU = isExt() ? (pilot && pilot.useRr != null ? pilot.useRr : respRateForIssue()) : state.rr;
+    return [isExt() ? 'X' : 'B', state.method, state.tol, Number(rU).toFixed(6)].join('|');
+  }
+
+  function computeRec() {
+    if (!pilot || !pilot.est) return;
+    if (isExt()) {
+      var rU = respRateForIssue();
+      pilot.useRr = rU;
+      rec = RW.recommendN(spop, cfgRW(), pilot.est, state.tol, rU);
+    } else {
+      rec = SL.recommendN(pop, state.method, pilot.est, state.tol, state.clusterSize, state.costRatio, state.rr);
+    }
+    recCtx = recCtxKey();
+  }
+
+  function syncRec() {
+    if (pilot && recCtx !== recCtxKey()) computeRec();
   }
 
   function runPilot() {
@@ -18,8 +48,9 @@
     var est = SL.pilotEstimate(pop, tr);
     pilot = { tr: tr, plan: planP, est: est, ctx: ctxKey() };
     rec = SL.recommendN(pop, state.method, est, state.tol, state.clusterSize, state.costRatio, state.rr);
+    recCtx = recCtxKey();
     formal = null;
-    lastUnits = { tr: tr, plan: planP, tag: 'pilot' };
+    lastUnits = { tr: tr, plan: planP, tag: 'pilot', popRef: pop, ctx: sampleCtxKey() };
     pilotCtxKey = pilot.ctx;
     ledgerPush({
       stage: '预调查', method: state.method, n: tr.nEff, nIssue: rec.nIssue,
@@ -30,6 +61,7 @@
   function runFormal() {
     if (isExt()) { runFormalExt(); return; }
     if (!pilot || pilot.ctx !== ctxKey()) runPilot();
+    else syncRec();
     var fPlan = SL.makePlan(pop, state.method, rec.nEff, state.clusterSize, state.costRatio);
     var fSim = SL.simulate(pop, fPlan, state.R, (state.seed + 9109 + state.runSeq * 977) >>> 0);
     var fOne = SL.pilotDraw(pop, fPlan, (state.seed + 6067 + state.runSeq * 53) >>> 0);
@@ -38,7 +70,7 @@
         { ybar: fOne.ybar, v: fOne.v, n: fOne.nEff })
       : null;
     formal = { plan: fPlan, sim: fSim, one: fOne, merged: merged };
-    lastUnits = { tr: fOne, plan: fPlan, tag: 'formal' };
+    lastUnits = { tr: fOne, plan: fPlan, tag: 'formal', popRef: pop, ctx: sampleCtxKey() };
     ledgerPush({
       stage: '正式调查', method: state.method, n: fOne.nEff, nIssue: rec.nIssue,
       ybar: merged ? merged.ybar : fOne.ybar,
@@ -97,10 +129,10 @@
     var est = { s: sAll, sdArr: sdArr, pHat: state.target === 'prop' ? pHatAll : null, pArr: state.target === 'prop' ? pArr : null, deff: 1, nResp: tr.nEff };
     var srsSeRef = (state.target === 'prop' ? Math.max(0.001, pHatAll * (1 - pHatAll)) : pop.varPop1) / nRespAll * (state.target === 'total' ? spop.N * spop.N : 1);
     est.deff = tr.v / Math.max(1e-12, srsSeRef);
-    rec = RW.recommendN(spop, cfgRW(), est, state.tol, rUsed);
     pilot = { tr: tr, plan: planP, est: est, ctx: ctxKey(), nhTaken: nhTaken, nhResp: nhResp, useRr: rUsed };
+    computeRec();
     formal = null;
-    lastUnits = { tr: tr, plan: planP, tag: 'pilot', ext: true };
+    lastUnits = { tr: tr, plan: planP, tag: 'pilot', ext: true, popRef: pop, ctx: sampleCtxKey() };
     pilotCtxKey = pilot.ctx;
     ledgerPush({
       stage: '预调查(扩展)', method: state.method, n: tr.nEff, nIssue: rec.nIssue,
@@ -111,6 +143,7 @@
   function runFormalExt() {
     ensureSpop();
     if (!pilot || pilot.ctx !== ctxKey()) runPilotExt();
+    else syncRec();
     var cBase = cfgRW();
     var fCfg = Object.assign({}, cBase, { n: rec.nEff });
     var fPlan = RW.makePlan(spop, fCfg);
@@ -125,7 +158,7 @@
       merged = { ybar: (wP * pilot.tr.ybar + wQ * fOne.ybar) / (wP + wQ), v: 1 / (wP + wQ), n: (pilot.tr.nEff || 1) + (fOne.nEff || 1), nA: pilot.tr.nEff, nB: fOne.nEff };
     }
     formal = { plan: fPlan, sim: fSim, one: fOne, merged: merged };
-    lastUnits = { tr: fOne, plan: fPlan, tag: 'formal', ext: true };
+    lastUnits = { tr: fOne, plan: fPlan, tag: 'formal', ext: true, popRef: pop, ctx: sampleCtxKey() };
     ledgerPush({
       stage: '正式调查(扩展)', method: state.method, n: fOne.nEff, nIssue: rec.nIssue,
       ybar: merged ? merged.ybar : fOne.ybar, se: Math.sqrt(merged ? merged.v : fOne.v),
@@ -136,7 +169,13 @@
   function renderFlowExt() {
     var el = $('flow');
     if (state.stage === 'design') { el.innerHTML = ''; return; }
-    if (!pilot) { el.innerHTML = '<h3>还没有预调查数据</h3><div class="kv">点左边的「抽一次预调查」，或直接点正式调查，会先自动抽一批。</div>'; return; }
+    /* 跨模式切换后 pilot/formal 可能仍是另一模式的结构（基础模式 tr 无 drawnPos），不能直接读扩展字段 */
+    if (!pilot || !pilot.tr.drawnPos) {
+      el.innerHTML = '<h3>还没有当前模式的预调查数据</h3><div class="kv">设计模式已切换，点左边的「抽一次预调查」，或直接点正式调查（会先自动抽一批）。</div>';
+      return;
+    }
+    ensureSpop();
+    syncRec();
     var tr = pilot.tr, est = pilot.est, stale = pilot.ctx !== ctxKey(), isP = state.target === 'prop';
     var tP = SL.tCrit975(Math.max(1, tr.df || Math.max(2, tr.nEff - 1)));
     var halfP = tP * Math.sqrt(tr.v), truthV = RW.truth(spop, cfgRW());
@@ -166,7 +205,7 @@
         '<div>按 ' + state.batch + ' 一批 <b>' + batches + ' 批</b></div><div>预计半宽 <b>±' + fmtHalf(rec.halfAtN) + '</b></div></div>';
       if (!rec.reachable) html += '<div class="flag">样本量上限 500 时仍达不到目标半宽，实际只能做到 ±' + fmtHalf(rec.halfAtN) + '，请放宽目标半宽。</div>';
     }
-    if (formal) {
+    if (formal && formal.one && formal.one.drawnPos) {
       var o = formal.one, m = formal.merged;
       var halfO = SL.tCrit975(Math.max(1, o.df || Math.max(2, o.nEff - 1))) * Math.sqrt(o.v);
       html += '<h3 style="margin-top:14px">正式调查<span>计划发放 ' + rec.nIssue + '，单次抽中 ' + o.drawnPos.length + '，有效回应 ' + o.nEff + '</span></h3>' +
@@ -221,7 +260,11 @@
     if (isExt()) { renderFlowExt(); return; }
     var el = $('flow');
     if (state.stage === 'design') { el.innerHTML = ''; return; }
-    if (!pilot) { el.innerHTML = '<h3>还没有预调查数据</h3><div class="kv">点左边的「抽一次预调查」，或直接点正式调查，会先自动抽一批。</div>'; return; }
+    if (!pilot || pilot.tr.drawnPos) {
+      el.innerHTML = '<h3>还没有当前模式的预调查数据</h3><div class="kv">设计模式已切换，点左边的「抽一次预调查」，或直接点正式调查（会先自动抽一批）。</div>';
+      return;
+    }
+    syncRec();
 
     var tr = pilot.tr, est = pilot.est, stale = pilot.ctx !== ctxKey();
     var halfP = SL.critValue(pop, pilot.plan).t * Math.sqrt(tr.v);
@@ -275,7 +318,7 @@
       html += '<div class="sub2">有效样本量按设计效应折算（复杂设计需要的样本是简单随机的 DEFF 倍），发放量再除以响应率。预调查只抽了几十个单元，DEFF 与 ŝ 本身带误差，正式调查跑完要看实测覆盖率是否还在 95% 附近，不够就加批次。</div>';
     }
 
-    if (formal) {
+    if (formal && formal.one && !formal.one.drawnPos) {
       var o = formal.one, m = formal.merged;
       var halfO = SL.critValue(pop, formal.plan).t * Math.sqrt(o.v);
       html += '<h3 style="margin-top:14px">正式调查<span>发放 ' + rec.nIssue + '，有效 ' + o.nEff + '，重复 ' + state.R + ' 次</span></h3>';
@@ -287,9 +330,7 @@
         '</div>';
       if (m) {
         var halfM = SL.critValue(pop, formal.plan).t * Math.sqrt(m.v);
-        html += '<div class="kv">' +
-          '<div>并入预调查后均值 <b>' + fmt(m.ybar, 3) + '</b></div>' +
-          '<div>合并区间 <b>±' + fmt(halfM, 3) + '</b></div>' +
+        html += '<div class="kv"><div>并入预调查后均值 <b>' + fmt(m.ybar, 3) + '</b></div><div>合并区间 <b>±' + fmt(halfM, 3) + '</b></div>' +
           '<div>合并样本 <b>' + m.n + '</b>（' + m.nA + ' + ' + m.nB + '）</div>' +
           '</div>';
       }
@@ -379,7 +420,9 @@
     if (tr && tr.drawnPos) {
       for (i = 0; i < tr.drawnPos.length; i++) {
         var p = tr.drawnPos[i], h0 = pop.layer[p], gIdx = tr.drawnGrp ? tr.drawnGrp[i] : 0;
-        rows.push([i + 1, p + 1, h0 + 1, Math.floor(p / pop.clusterSize) + 1,
+        /* 扩展总体在层内切群，真实群编号在 spop.uGroup；不能用全局 floor(p/clusterSize) 估算 */
+        var gNo = (spop && spop.uGroup) ? (spop.uGroup[p] + 1) : (Math.floor(p / pop.clusterSize) + 1);
+        rows.push([i + 1, p + 1, h0 + 1, gNo,
           (spop && spop.grpNames) ? spop.grpNames[gIdx] : ('组' + (gIdx + 1)),
           pop.y[p].toFixed(6), (spop ? spop.z[p] : 0),
           tr.drawnW0[i].toFixed(4), tr.drawnResp[i] ? 1 : 0, tr.drawnW[i].toFixed(4)].join(','));
@@ -402,3 +445,4 @@
   }
 
   /* ---- 状态约束与标签同步 ---- */
+
