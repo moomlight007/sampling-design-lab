@@ -129,11 +129,43 @@ for r in js['clusterCurve']:
     L.append(f'| {r["b"]} | {r["m"]} | {r["neff"]} | {r["deff"]:.2f} |')
 L.append('')
 
-L.append('## 六、怎么复现\n')
+L.append('## 六、预调查到正式调查：推荐样本量够不够\n')
+pl = json.load(open('pilot_result.json'))
+prows = pl['rows']
+pext = pl['extra']
+L.append(f'同一份总体换 {200} 个种子各做一次预调查，得到 200 个「推荐有效样本量」，取 10%、50%、90% 分位上的规模各做 '
+         f'{3000} 次正式调查。若覆盖率仍落在 95% 附近，说明用预调查估出的离散程度去反解样本量是可用的。\n')
+L.append('| 设计 | 预调查规模 | 推荐有效样本量 p10 / 中位 / p90 | 覆盖率 p10 / 中位 / p90 | 平均半宽（中位规模） | DEFF 估计 / 真值 |')
+L.append('| --- | --- | --- | --- | --- | --- |')
+for r in prows:
+    L.append(f'| {r["design"]} | {r["pilot"]} | {r["nP10"]} / {r["nMed"]} / {r["nP90"]} | '
+             f'{r["covP10"]:.3f} / {r["covMed"]:.3f} / {r["covP90"]:.3f} | {r["halfMed"]:.3f} | '
+             f'{r["deffEst"]:.3f} / {r["deffTrue"]:.3f} |')
+L.append('')
+L.append('分层那一行的 DEFF 估计比真值低了两成上下，原因在样本量而不在公式：样本标准差服从右偏分布，它的中位数总在真值以下，'
+         '每层只有 8 个单元时这个下压效应积累到各层，DEFF 与推荐样本量就一起偏小。整群的 DEFF 估计偏高一点，'
+         '因为群间残差方差由 8 个群估出来，本身波动大。两种偏差都没有把覆盖率推出 95% 的合理范围，'
+         '但推荐值应当当起点看，正式调查跑完用实测区间复核。\n')
+L.append('发放量按响应率的倒数放大，不是加一个固定百分比：\n')
+L.append('| 目标有效样本 | 响应率 | 需要发放 | 发放×响应率 | 是否够 |')
+L.append('| --- | --- | --- | --- | --- |')
+for r in pext['respCheck']:
+    L.append(f'| {r["n"]} | {pext["rr"]:.0%} | {r["need"]} | {r["back"]} | {"够" if r["ok"] else "不够"} |')
+L.append('')
+L.append('响应率 80% 时，313 个目标要发放 392 个；按常见的「加 10%」给 345 个，有效样本只有 276 个，缺口 37 个。'
+         '加成固定百分比在响应率越低时差得越多，倒数才随响应率自动放宽。\n')
+_cl = pext['cluster']
+if _cl['nMax'] >= 500:
+    L.append(f'整群一组的推荐值分布最宽（{_cl["nMin"]} 到 {_cl["nMax"]}，p90/p10 为 {_cl["ratioP90P10"]:.2f} 倍），'
+             f'最大值正好等于求解器上限 500，说明有个别种子的预调查把群间方差估得偏大、推荐值被钳在上限。'
+             '群数只有 8 个时这种波动无法避免，实际执行要么先抽更多群，要么按上限发放。\n')
+
+L.append('## 七、怎么复现\n')
 L.append('```bash')
 L.append('cd sampling-lab')
 L.append('node dump-js.js        # 生成 js_result.json')
 L.append('node verify-edge.js    # 生成 edge_result.json')
+L.append('node verify-pilot.js   # 生成 pilot_result.json（预调查闭环）')
 L.append('node export-for-python.js   # 导出同一份总体给 Python')
 L.append('python3 verify-py.py   # 生成 py_result.json')
 L.append('python3 gen-verify.py  # 生成本文件')
@@ -142,5 +174,5 @@ L.append('')
 L.append('随机数用 mulberry32，种子写在脚本里；同一参数配同一种子，结果逐位一致。页面与脚本共用同一个 `sampling-core.js`，'
          '所以浏览器里看到的数与这里验证的数是同一套代码算出来的。')
 
-open('VERIFY.md', 'w', encoding='utf-8').write('\n'.join(L))
+open('VERIFY.md', 'w', encoding='utf-8').write('\n'.join(L).rstrip('\n') + '\n')
 print('已生成 VERIFY.md')
