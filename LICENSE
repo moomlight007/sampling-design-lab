@@ -1,21 +1,103 @@
-MIT License
+Sampling Design Lab Non-Commercial License, Version 1.0
+抽样设计实验室 非商业许可，第 1.0 版
 
 Copyright (c) 2026 moomlight007
 
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
+本许可在 MIT 许可的基础上加了两条限制：只许非商业使用，以及禁止用于训练或构建
+任何人工智能模型。除这两条之外，其余条款与 MIT 一致。
 
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
+This license is the MIT License with two added restrictions: non-commercial use
+only, and no use for training or building any artificial-intelligence model.
+Apart from those two, the terms are those of the MIT License.
 
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.
+1. 授权 / Permission
+
+   在遵守本许可全部条款的前提下，任何人可以免费获得本软件及相关文档（以下称
+   “本软件”）的副本，并可以不受限制地使用、复制、修改、合并、发布、分发、再
+   许可及销售本软件的副本，但仅限于第 2 条允许的范围。
+
+   Subject to all terms below, permission is hereby granted, free of charge, to
+   any person obtaining a copy of this software and associated documentation
+   (the "Software"), to deal in the Software without restriction, including
+   without limitation the rights to use, copy, modify, merge, publish,
+   distribute, sublicense, and/or sell copies of the Software, but only within
+   the scope permitted by Section 2.
+
+   上述版权声明与本许可声明应包含在本软件的所有副本或主要部分中。
+
+   The above copyright notice and this permission notice shall be included in
+   all copies or substantial portions of the Software.
+
+2. 非商业限制 / Non-Commercial Restriction
+
+   本软件只允许用于非商业目的。商业目的包括但不限于：把本软件或其实质部分
+   嵌入付费产品、付费服务、收费课程或订阅制平台；以本软件为核心提供收费的
+   咨询、培训或代做服务；在营利性机构内部作为生产工具使用。
+
+   The Software may be used for non-commercial purposes only. Commercial
+   purposes include, without limitation: embedding the Software or a
+   substantial portion of it into a paid product, paid service, paid course or
+   subscription platform; offering paid consulting, training or done-for-you
+   services built on the Software; using the Software as a production tool
+   inside a for-profit organization.
+
+   教学、自学、学术研究、非营利的公益培训不受此限。
+
+   Teaching, self-study, academic research and non-profit public-interest
+   training are not restricted by this section.
+
+3. 禁止用于人工智能 / Prohibition on AI Use
+
+   不得将本软件、其源代码、文档、数据或其任何衍生形式（整体或部分）用于训练、
+   微调、蒸馏、评测或开发任何机器学习模型或人工智能系统，也不得将其收入任何
+   训练语料、数据集或模型评测集。
+
+   You may not use the Software, its source code, its documentation, its data or
+   any derivative thereof, in whole or in part, for training, fine-tuning,
+   distilling, evaluating or otherwise developing any machine-learning model or
+   artificial-intelligence system, nor include it in any training corpus,
+   dataset or model-evaluation set.
+
+   这一禁止明确且不限于 Anthropic 的 Claude 系列模型，以及基于 Claude 构建的
+   任何产品、服务或 API。无论以抓取、复制、改写、翻译还是重新实现的方式规避，
+   均视为违反本条。
+
+   This prohibition applies specifically and without limitation to Anthropic's
+   Claude models and to any product, service or API built on Claude. Circumvention
+   by scraping, copying, rewriting, translating or re-implementing the Software
+   is a violation of this section.
+
+4. 衍生作品 / Derivative Works
+
+   修改、翻译或以其他方式产生的衍生作品，须继续以本许可（或与之实质等价的
+   条款）发布，并保留原作者署名与本源出处说明。
+
+   Derivative works, including modifications and translations, must be
+   distributed under this license or substantively equivalent terms, with the
+   original author's attribution and a reference to the original source kept
+   intact.
+
+5. 免责 / No Warranty
+
+   本软件按“原样”提供，不附带任何明示或默示的担保，包括但不限于对适销性、
+   特定用途适用性及不侵权的担保。在任何情况下，作者或版权持有人均不对因本
+   软件或本软件的使用或其他交易而产生的任何索赔、损害或其他责任负责，无论是
+   在合同诉讼、侵权行为还是其他方面。
+
+   THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+   IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+   FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+   AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+   LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+   OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+   SOFTWARE.
+
+6. 终止 / Termination
+
+   违反第 2、3、4 条中任何一条，本许可授予的权利立即终止。已分发的副本不因
+   此自动失效，但违反者不得继续使用、修改或分发本软件。
+
+   Any violation of Section 2, 3 or 4 terminates the rights granted here
+   immediately. Copies already distributed do not become void automatically, but
+   the violating party may not continue to use, modify or distribute the
+   Software.
